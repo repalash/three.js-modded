@@ -1,6 +1,6 @@
 /* global QUnit */
 
-import { Source } from '../../../../src/textures/Source.js';
+import { Source, TextureSource } from '../../../../src/textures/Source.js';
 
 export default QUnit.module( 'Textures', () => {
 
@@ -47,6 +47,25 @@ export default QUnit.module( 'Textures', () => {
 				object.isSource,
 				'Source.isSource should be true'
 			);
+
+		} );
+
+		QUnit.test( 'isTextureSource', ( assert ) => {
+
+			const object = new Source();
+			assert.ok(
+				object.isTextureSource,
+				'Source.isTextureSource should be true'
+			);
+
+		} );
+
+		QUnit.test( 'TextureSource', ( assert ) => {
+
+			assert.strictEqual( TextureSource, Source, 'TextureSource is Source.' );
+
+			const object = new TextureSource();
+			assert.ok( object.isSource && object.isTextureSource, 'A TextureSource is a Source.' );
 
 		} );
 

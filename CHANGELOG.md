@@ -25,6 +25,9 @@ For each three.js revision, this file has:
   opens them with it.
 - `Loader.setPriority( 'high' | 'low' | 'auto' )` and `Loader.setCache( RequestCache )` from three.js r187. They set
   the `priority` and `cache` of the `fetch()` requests of a loader, and the core loaders pass them to the loaders they use.
+- `TextureSource`, the name of `Source` from three.js r186: the same class, exported under both names (also from
+  `three/webgpu`). A source also has `isTextureSource`, besides `isSource`. Code written for r186 and later, such as
+  `three-gpu-pathtracer` 0.0.24 and later, imports it.
 
 ## r168
 
