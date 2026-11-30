@@ -8,6 +8,7 @@ class Source {
 	constructor( data = null ) {
 
 		this.isSource = true;
+		this.isTextureSource = true;
 
 		Object.defineProperty( this, 'id', { value: _sourceId ++ } );
 
@@ -142,4 +143,5 @@ function serializeImage( image ) {
 
 }
 
-export { Source };
+// TextureSource: the name of this class in three.js r186 and later.
+export { Source, Source as TextureSource };
