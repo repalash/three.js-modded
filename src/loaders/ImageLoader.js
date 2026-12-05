@@ -53,14 +53,13 @@ class ImageLoader extends Loader {
 
 		}
 
-		// managerReported: the FileLoader already reported the error to the manager (it has no item of its own, useCache is false)
-		function onImageError( event, managerReported = false ) {
+		function onImageError( event ) {
 
 			removeEventListeners();
 
 			if ( onError ) onError( event );
 
-			if ( ! managerReported ) scope.manager.itemError( url );
+			scope.manager.itemError( url );
 			scope.manager.itemEnd( url );
 
 		}
@@ -116,7 +115,7 @@ class ImageLoader extends Loader {
 			}, onProgress, ( event )=>{
 
 				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
-				onImageError.call( image, event, true );
+				onImageError.call( image, event );
 
 			} );
 
