@@ -29823,7 +29823,7 @@ const backgroundIntensity = /*@__PURE__*/ uniform( 1 ).setGroup( renderGroup ).o
  */
 const backgroundRotation = /*@__PURE__*/ uniform( new Matrix4() ).setGroup( renderGroup ).onRenderUpdate( ( { scene } ) => {
 
-	const background = scene.background;
+	const background = scene.background === 'environment' ? scene.environment : scene.background; // three-modded: background = 'environment'
 
 	if ( ( background !== null && background.isTexture && background.mapping !== UVMapping ) || ( scene.backgroundNode && scene.backgroundNode.isNode ) ) {
 
