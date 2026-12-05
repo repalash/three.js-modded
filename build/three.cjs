@@ -1963,6 +1963,7 @@ class Source {
 	constructor( data = null ) {
 
 		this.isSource = true;
+		this.isTextureSource = true;
 
 		Object.defineProperty( this, 'id', { value: _sourceId ++ } );
 
@@ -55696,6 +55697,7 @@ exports.TangentSpaceNormalMap = TangentSpaceNormalMap;
 exports.TetrahedronGeometry = TetrahedronGeometry;
 exports.Texture = Texture;
 exports.TextureLoader = TextureLoader;
+exports.TextureSource = Source;
 exports.TextureUtils = TextureUtils;
 exports.TorusGeometry = TorusGeometry;
 exports.TorusKnotGeometry = TorusKnotGeometry;

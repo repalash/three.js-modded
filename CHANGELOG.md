@@ -33,6 +33,9 @@ All the [changes over three.js r168](#changes-over-threejs-r168), and:
 - `GLTFExporter`: the `writeMesh`, `writeNode`, `beforeParse` and `afterParse` hooks of a plugin can return a promise,
   and the writer waits for it.
 - `ImageLoader`: a failing cache lookup calls `onError` instead of leaving the load pending.
+- `TextureSource`, the name of `Source` from three.js r186: the same class, exported under both names (also from
+  `three/webgpu`). A source also has `isTextureSource`, besides `isSource`. Code written for r186 and later, such as
+  `three-gpu-pathtracer` 0.0.24 and later, imports it.
 
 ### Upgrading from r168
 
@@ -73,6 +76,10 @@ From three.js r169–r172, the changes most likely to need a change in an app (a
 - r172
   - **Breaking** The MMD modules are removed.
   - More TSL renames, and `PostProcessingUtils` is `RendererUtils`.
+
+### Unreleased
+
+- `TextureSource`, the name of `Source` from three.js r186, from `master` (#24).
 
 ### 0.172.10001-rc.2
 
