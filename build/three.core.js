@@ -45939,7 +45939,7 @@ class FileLoader extends Loader {
 				if ( callbacks === undefined ) {
 
 					// When onLoad was called and url was deleted in `loading`
-					this.manager.itemError( url );
+					if ( this.useCache ) this.manager.itemError( url );
 					throw err;
 
 				}
@@ -45953,7 +45953,8 @@ class FileLoader extends Loader {
 
 				}
 
-				this.manager.itemError( url );
+				// with useCache = false the caller owns the manager item and reports the error itself
+				if ( this.useCache ) this.manager.itemError( url );
 
 			} )
 			.finally( () => {
@@ -46307,7 +46308,9 @@ class ImageLoader extends Loader {
 
 		if ( cached !== undefined ) {
 
-			if ( cached.complete === true ) {
+			// the src of the image is set after an asynchronous cache lookup, and an image without a src is complete, so a
+			// load in progress is the one in _loading
+			if ( cached.complete === true && ! _loading.has( cached ) ) {
 
 				scope.manager.itemStart( url );
 
@@ -46363,8 +46366,7 @@ class ImageLoader extends Loader {
 
 		}
 
-		// managerReported: the FileLoader already reported the error to the manager (it has no item of its own, useCache is false)
-		function onImageError( event, managerReported = false ) {
+		function onImageError( event ) {
 
 			removeEventListeners();
 
@@ -46385,7 +46387,7 @@ class ImageLoader extends Loader {
 
 			_loading.delete( this );
 
-			if ( ! managerReported ) scope.manager.itemError( url );
+			scope.manager.itemError( url );
 			scope.manager.itemEnd( url );
 
 		}
@@ -46407,6 +46409,7 @@ class ImageLoader extends Loader {
 		}
 
 		Cache.add( `image:${url}`, image );
+		_loading.set( image, [] );
 		scope.manager.itemStart( url );
 
 		image.fetchPriority = this.priority;
@@ -46444,7 +46447,7 @@ class ImageLoader extends Loader {
 			}, onProgress, ( event )=>{
 
 				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
-				onImageError.call( image, event, true );
+				onImageError.call( image, event );
 
 			} );
 
