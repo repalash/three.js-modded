@@ -45165,7 +45165,8 @@ class ImageLoader extends Loader {
 
 		}
 
-		function onImageError( event ) {
+		// managerReported: the FileLoader already reported the error to the manager (it has no item of its own, useCache is false)
+		function onImageError( event, managerReported = false ) {
 
 			removeEventListeners();
 
@@ -45186,8 +45187,7 @@ class ImageLoader extends Loader {
 
 			_loading.delete( this );
 
-
-			scope.manager.itemError( url );
+			if ( ! managerReported ) scope.manager.itemError( url );
 			scope.manager.itemEnd( url );
 
 		}
@@ -45243,18 +45243,15 @@ class ImageLoader extends Loader {
 
 			}, onProgress, ( event )=>{
 
-				removeEventListeners();
-				if ( onError ) onError( event );
+				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
+				onImageError.call( image, event, true );
 
 			} );
 
 		} ).catch( ( error )=>{
 
 			// a failing cache lookup (CacheStorage unavailable, quota, corrupted entry) must not leave the load pending forever
-			removeEventListeners();
-			if ( onError ) onError( error );
-			scope.manager.itemError( url );
-			scope.manager.itemEnd( url );
+			onImageError.call( image, error );
 
 		} );
 

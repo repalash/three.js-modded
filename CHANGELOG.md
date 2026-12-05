@@ -35,6 +35,7 @@ it in `toJSON()`), `LightShadow.copy()` of `normalBias`, `textureIndex` in `read
   in a screen pass.
 - `GLTFExporter`: the `writeMesh`, `writeNode`, `beforeParse` and `afterParse` hooks of a plugin can return a promise,
   and the writer waits for it.
+- `ImageLoader`: a failed download (a 404, a network error) is handled like a failed decode: the cached `image:` entry is removed, the callbacks waiting on the same url get `onError`, and the `LoadingManager` item ends. Before, the next load of that url got an empty image in `onLoad` and the manager's `onLoad` never ran (with `Cache.enabled`, as threepipe sets it).
 - `ImageLoader`: a failing cache lookup calls `onError` instead of leaving the load pending.
 - Two fixes of three.js r182's new shadow maps, from three.js r183: `PCFSoftShadowMap` warns and uses `PCFShadowMap`
   (#32593; in three.js r182 it gives basic, hard shadows without the warning), and the shadow map samplers are no longer
@@ -80,6 +81,10 @@ From three.js r178–r182, the changes most likely to need a change in an app (t
   `getColorBufferType()` is `getOutputBufferType()`. `Material.copy()` copies `allowOverride`. `ShaderLib.distanceRGBA`
   and `ShaderChunk.distanceRGBA_vert` / `distanceRGBA_frag` are `distance`, `distance_vert` and `distance_frag`
   (#32303). `WebGLRenderer.capabilities.vertexTextures` is removed (#32455).
+
+### 0.182.10001-rc.2
+
+The `ImageLoader` fix for failed downloads (above).
 
 ### 0.182.10001-rc.1
 
