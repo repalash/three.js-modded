@@ -6702,6 +6702,16 @@ class Source {
 		this.isSource = true;
 
 		/**
+		 * This flag can be used for type testing. `TextureSource` is the name of
+		 * this class in three.js r186 and later.
+		 *
+		 * @type {boolean}
+		 * @readonly
+		 * @default true
+		 */
+		this.isTextureSource = true;
+
+		/**
 		 * The ID of the source.
 		 *
 		 * @name Source#id
@@ -77235,6 +77245,7 @@ exports.TangentSpaceNormalMap = TangentSpaceNormalMap;
 exports.TetrahedronGeometry = TetrahedronGeometry;
 exports.Texture = Texture;
 exports.TextureLoader = TextureLoader;
+exports.TextureSource = Source;
 exports.TextureUtils = TextureUtils;
 exports.TimestampQuery = TimestampQuery;
 exports.TorusGeometry = TorusGeometry;

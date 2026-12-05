@@ -33,6 +33,9 @@ All the [changes over three.js r168](#changes-over-threejs-r168), except those t
 - `GLTFExporter`: the `writeMesh`, `writeNode`, `beforeParse` and `afterParse` hooks of a plugin can return a promise,
   and the writer waits for it.
 - `ImageLoader`: a failing cache lookup calls `onError` instead of leaving the load pending.
+- `TextureSource`, the name of `Source` from three.js r186: the same class, exported under both names (also from
+  `three/webgpu`). A source also has `isTextureSource`, besides `isSource`. Code written for r186 and later, such as
+  `three-gpu-pathtracer` 0.0.24 and later, imports it.
 
 ### Upgrading from r172
 
@@ -61,6 +64,10 @@ From three.js r173–r177, the changes most likely to need a change in an app (a
 - r177: **Breaking** `ColorManagement.fromWorkingColorSpace()` and `toWorkingColorSpace()` are
   `workingToColorSpace()` and `colorSpaceToWorking()`. `GLTFExporter` writes parent nodes before their children.
   `PeppersGhostEffect` is removed.
+
+### Unreleased
+
+- `TextureSource`, the name of `Source` from three.js r186, from `master` (#24).
 
 ### 0.177.10001-rc.1
 
