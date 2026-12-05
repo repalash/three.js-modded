@@ -39,6 +39,9 @@ it in `toJSON()`), `LightShadow.copy()` of `normalBias`, `textureIndex` in `read
 - Two fixes of three.js r182's new shadow maps, from three.js r183: `PCFSoftShadowMap` warns and uses `PCFShadowMap`
   (#32593; in three.js r182 it gives basic, hard shadows without the warning), and the shadow map samplers are no longer
   also in the lights uniforms, which uploaded them a second time (#32590).
+- `TextureSource`, the name of `Source` from three.js r186: the same class, exported under both names (also from
+  `three/webgpu`). A source also has `isTextureSource`, besides `isSource`. Code written for r186 and later, such as
+  `three-gpu-pathtracer` 0.0.24 and later, imports it.
 
 ### Upgrading from r177
 
@@ -80,7 +83,8 @@ From three.js r178–r182, the changes most likely to need a change in an app (t
 
 ### 0.182.10001-rc.1
 
-The first release candidate of the r182 merge, under the npm dist-tag `three-r182`.
+The first release candidate of the r182 merge, under the npm dist-tag `three-r182`. It also has `TextureSource` from
+`master` (#24).
 
 ## r177
 
