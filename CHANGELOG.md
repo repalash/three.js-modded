@@ -32,7 +32,9 @@ All the [changes over three.js r168](#changes-over-threejs-r168), except those t
   in a screen pass.
 - `GLTFExporter`: the `writeMesh`, `writeNode`, `beforeParse` and `afterParse` hooks of a plugin can return a promise,
   and the writer waits for it.
-- `ImageLoader`: a failing cache lookup calls `onError` instead of leaving the load pending.
+- `ImageLoader`: a failed download (a 404, a network error) or a failing cache lookup calls `onError` and ends the
+  `LoadingManager` item, after the manager's `onError`. Before, the manager's `onLoad` never ran after a failed
+  download, and a failing cache lookup left the load pending.
 - `TextureSource`, the name of `Source` from three.js r186: the same class, exported under both names (also from
   `three/webgpu`). A source also has `isTextureSource`, besides `isSource`. Code written for r186 and later, such as
   `three-gpu-pathtracer` 0.0.24 and later, imports it.
@@ -67,6 +69,7 @@ From three.js r173–r177, the changes most likely to need a change in an app (a
 
 ### Unreleased
 
+- The `ImageLoader` fix for failed downloads (above), from `master` (#26).
 - `TextureSource`, the name of `Source` from three.js r186, from `master` (#24).
 
 ### 0.177.10001-rc.1
@@ -169,7 +172,7 @@ The first release candidate of the r177 merge, under the npm dist-tag `three-r17
   `Cache`.
 - `FileLoader`:
   - `useCache` (default `true`). With `useCache = false` the loading manager is not told about the request
-    (`itemStart` / `itemEnd`).
+    (`itemStart` / `itemEnd` / `itemError`).
   - `responseType` defaults to `'text'`.
   - `load()` looks in the cache asynchronously, so the request starts a microtask later.
 - `ImageLoader` downloads with `FileLoader` and caches the image as a blob:
@@ -251,6 +254,23 @@ The first release candidate of the r177 merge, under the npm dist-tag `three-r17
 - `RenderPass.render( ..., depthRenderBuffer )` renders with an external depth buffer, and does nothing without a scene
   or camera. `ShaderPass.useExistingRenderTarget`, and `ShaderPass` works without a read or write buffer.
 - `SVGRenderer` lights with the direction from a directional light to its target.
+
+### 0.168.10009
+
+- `ImageLoader`: a failed download (a 404, a network error) or a failing cache lookup calls `onError` and ends the
+  `LoadingManager` item, after the manager's `onError`. Before, the manager's `onLoad` never ran after such a load,
+  and a failing cache lookup left the load pending.
+- **Breaking** `USDZLoader` is no longer exported from `three/addons` (`examples/jsm/Addons.js`), as in three.js r179.
+  Use `USDLoader`, which loads `.usdz`, `.usd`, `.usda` and `.usdc` files:
+  `import { USDLoader } from 'three/addons/loaders/USDLoader.js'` (or from `three/addons`).
+  `three/addons/loaders/USDZLoader.js` is still there as a deprecated subclass of `USDLoader`.
+- `USDLoader` from three.js r187, with USDC (binary) support: `.usdz`, `.usd`, `.usda` and `.usdc` files. The editor
+  opens them with it.
+- `Loader.setPriority( 'high' | 'low' | 'auto' )` and `Loader.setCache( RequestCache )` from three.js r187. They set
+  the `priority` and `cache` of the `fetch()` requests of a loader, and the core loaders pass them to the loaders they use.
+- `TextureSource`, the name of `Source` from three.js r186: the same class, exported under both names (also from
+  `three/webgpu`). A source also has `isTextureSource`, besides `isSource`. Code written for r186 and later, such as
+  `three-gpu-pathtracer` 0.0.24 and later, imports it.
 
 ### 0.168.10008
 

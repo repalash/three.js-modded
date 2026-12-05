@@ -44186,7 +44186,7 @@ class FileLoader extends Loader {
 				if ( callbacks === undefined ) {
 
 					// When onLoad was called and url was deleted in `loading`
-					this.manager.itemError( url );
+					if ( this.useCache ) this.manager.itemError( url );
 					throw err;
 
 				}
@@ -44200,7 +44200,8 @@ class FileLoader extends Loader {
 
 				}
 
-				this.manager.itemError( url );
+				// with useCache = false the caller owns the manager item and reports the error itself
+				if ( this.useCache ) this.manager.itemError( url );
 
 			} )
 			.finally( () => {
@@ -44627,18 +44628,15 @@ class ImageLoader extends Loader {
 
 			}, onProgress, ( event )=>{
 
-				removeEventListeners();
-				if ( onError ) onError( event );
+				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
+				onImageError.call( image, event );
 
 			} );
 
 		} ).catch( ( error )=>{
 
 			// a failing cache lookup (CacheStorage unavailable, quota, corrupted entry) must not leave the load pending forever
-			removeEventListeners();
-			if ( onError ) onError( error );
-			scope.manager.itemError( url );
-			scope.manager.itemEnd( url );
+			onImageError.call( image, error );
 
 		} );
 

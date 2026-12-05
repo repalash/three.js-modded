@@ -292,7 +292,7 @@ class FileLoader extends Loader {
 				if ( callbacks === undefined ) {
 
 					// When onLoad was called and url was deleted in `loading`
-					this.manager.itemError( url );
+					if ( this.useCache ) this.manager.itemError( url );
 					throw err;
 
 				}
@@ -306,7 +306,8 @@ class FileLoader extends Loader {
 
 				}
 
-				this.manager.itemError( url );
+				// with useCache = false the caller owns the manager item and reports the error itself
+				if ( this.useCache ) this.manager.itemError( url );
 
 			} )
 			.finally( () => {

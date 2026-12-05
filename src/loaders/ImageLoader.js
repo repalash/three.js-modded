@@ -144,18 +144,15 @@ class ImageLoader extends Loader {
 
 			}, onProgress, ( event )=>{
 
-				removeEventListeners();
-				if ( onError ) onError( event );
+				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
+				onImageError.call( image, event );
 
 			} );
 
 		} ).catch( ( error )=>{
 
 			// a failing cache lookup (CacheStorage unavailable, quota, corrupted entry) must not leave the load pending forever
-			removeEventListeners();
-			if ( onError ) onError( error );
-			scope.manager.itemError( url );
-			scope.manager.itemEnd( url );
+			onImageError.call( image, error );
 
 		} );
 
