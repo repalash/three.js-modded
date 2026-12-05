@@ -51,6 +51,7 @@ And:
   in a screen pass.
 - `GLTFExporter`: the `writeMesh`, `writeNode`, `beforeParse` and `afterParse` hooks of a plugin can return a promise,
   and the writer waits for it.
+- `ImageLoader`: a failed download (a 404, a network error) is handled like a failed decode: the cached `image:` entry is removed, the callbacks waiting on the same url get `onError`, and the `LoadingManager` item ends. Before, the next load of that url got an empty image in `onLoad` and the manager's `onLoad` never ran (with `Cache.enabled`, as threepipe sets it).
 - `ImageLoader`: a failing cache lookup calls `onError` instead of leaving the load pending. It passes its `priority`
   and `cache` (three.js r187's `Loader.setPriority()` and `setCache()`) to the `FileLoader` that downloads the image.
 - `Cache` does not keep `blob:` urls under three-modded's plain url keys either (three.js r183 skips them by the key
