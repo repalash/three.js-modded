@@ -197,6 +197,9 @@ For each three.js revision, this file has:
 
 ### 0.168.10009
 
+- `ImageLoader`: a failed download (a 404, a network error) or a failing cache lookup calls `onError` and ends the
+  `LoadingManager` item. Before, the manager's `onLoad` never ran after such a load, and a failing cache lookup left
+  the load pending.
 - **Breaking** `USDZLoader` is no longer exported from `three/addons` (`examples/jsm/Addons.js`), as in three.js r179.
   Use `USDLoader`, which loads `.usdz`, `.usd`, `.usda` and `.usdc` files:
   `import { USDLoader } from 'three/addons/loaders/USDLoader.js'` (or from `three/addons`).
