@@ -2322,31 +2322,45 @@ class USDComposer {
 
 	/**
 	 * The names of the primvars the material at `materialPath` reads texture coordinates from: the
-	 * `inputs:varname` of its UsdPrimvarReader_float2 shaders (the value can come through a connection, e.g.
-	 * to the material's `inputs:frame:stPrimvarName`), in prim order. A UsdPreviewSurface texture reads its
-	 * coordinates through such a reader, so this names the mesh's UV set whatever it is called.
+	 * `inputs:varname` of the UsdPrimvarReader_float2 shaders its outputs are connected to (through textures and
+	 * UsdTransform2d), in the order they are reached. The value can itself come through a connection, e.g. to the
+	 * material's `inputs:frame:stPrimvarName`. A reader that nothing uses is not followed.
 	 */
 	_getMaterialUVPrimvarNames( materialPath ) {
 
 		const names = [];
 		if ( ! materialPath ) return names;
 
-		const visit = ( path, depth ) => {
+		const visited = new Set();
 
-			if ( depth > 16 ) return;
+		const visit = ( primPath, depth ) => {
 
-			for ( const child of this.childrenByPath.get( path ) || [] ) {
+			if ( depth > 32 || visited.has( primPath ) ) return;
+			visited.add( primPath );
 
-				const infoId = this._getAttributes( child.path )[ 'info:id' ] || this.specsByPath[ child.path ]?.fields?.[ 'info:id' ];
+			const infoId = this._getAttributes( primPath )[ 'info:id' ] || this.specsByPath[ primPath ]?.fields?.[ 'info:id' ];
 
-				if ( infoId === 'UsdPrimvarReader_float2' ) {
+			if ( infoId === 'UsdPrimvarReader_float2' ) {
 
-					const varname = this._resolveAttributeValue( child.path + '.inputs:varname' );
-					if ( typeof varname === 'string' && varname && ! names.includes( varname ) ) names.push( varname );
+				const varname = this._resolveAttributeValue( primPath + '.inputs:varname' );
+				if ( typeof varname === 'string' && varname && ! names.includes( varname ) ) names.push( varname );
+				return;
+
+			}
+
+			// Follow the prim's connected inputs and outputs to the shaders that feed them
+			const attrMap = this.attributesByPrimPath.get( primPath );
+			if ( ! attrMap ) return;
+
+			for ( const [ attrName, attrSpec ] of attrMap ) {
+
+				if ( ! attrName.startsWith( 'inputs:' ) && ! attrName.startsWith( 'outputs:' ) ) continue;
+
+				for ( const connection of attrSpec.fields?.connectionPaths || [] ) {
+
+					visit( String( connection ).replace( /<|>/g, '' ).split( '.' )[ 0 ], depth + 1 );
 
 				}
-
-				visit( child.path, depth + 1 );
 
 			}
 

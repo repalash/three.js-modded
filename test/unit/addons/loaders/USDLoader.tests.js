@@ -1,21 +1,21 @@
 import { USDLoader } from '../../../../examples/jsm/loaders/USDLoader.js';
 
-// A quad with its texture coordinates in a float2[] primvar named `name`; `material` is the Material prim's body.
-function scene( name, material = '', typeName = 'float2[]' ) {
+// A quad with texture coordinates in the primvars `uvs` ({ name: [typeName, values] }), bound to a Material whose body is `material`
+function scene( uvs, material = '' ) {
+
+	const primvars = Object.entries( uvs ).map( ( [ name, [ typeName, values ] ] ) => `${typeName} primvars:${name} = ${values} (
+			interpolation = "vertex"
+		)` ).join( '\n\t\t' );
 
 	return `#usda 1.0
 def Xform "root"
 {
-	def Mesh "quad" (
-		prepend apiSchemas = ["MaterialBindingAPI"]
-	)
+	def Mesh "quad"
 	{
 		int[] faceVertexCounts = [4]
 		int[] faceVertexIndices = [0, 1, 2, 3]
 		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
-		${typeName} primvars:${name} = [(0, 0), (1, 0), (1, 1), (0, 1)] (
-			interpolation = "vertex"
-		)
+		${primvars}
 		${material ? 'rel material:binding = </root/mat>' : ''}
 	}
 	${material ? `def Material "mat"
@@ -26,6 +26,30 @@ def Xform "root"
 `;
 
 }
+
+const QUAD = '[(0, 0), (1, 0), (1, 1), (0, 1)]';
+
+// A UsdPreviewSurface whose color is a texture read through the reader `Reader` (varname line given), plus `extra` shaders
+const textured = ( varname, extra = '' ) => `token outputs:surface.connect = </root/mat/Surface.outputs:surface>
+		${extra}
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			color3f inputs:diffuseColor.connect = </root/mat/Texture.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "Texture"
+		{
+			uniform token info:id = "UsdUVTexture"
+			float2 inputs:st.connect = </root/mat/Reader.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "Reader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			${varname}
+			float2 outputs:result
+		}`;
 
 function uvOf( usda ) {
 
@@ -39,12 +63,7 @@ function uvOf( usda ) {
 
 }
 
-const reader = ( varname ) => `def Shader "reader"
-		{
-			uniform token info:id = "UsdPrimvarReader_float2"
-			${varname}
-			float2 outputs:result
-		}`;
+const first = ( uv ) => uv && Array.from( uv.array ).slice( 0, 4 );
 
 export default QUnit.module( 'Addons', () => {
 
@@ -52,38 +71,50 @@ export default QUnit.module( 'Addons', () => {
 
 		QUnit.module( 'USDLoader', () => {
 
-			QUnit.test( 'uv: the primvar named by the material\'s primvar reader', ( assert ) => {
+			QUnit.test( 'uv: the primvar the material\'s texture reads', ( assert ) => {
 
-				const uv = uvOf( scene( 'Texture_uv', reader( 'string inputs:varname = "Texture_uv"' ) ) );
-				assert.ok( uv, 'has uv' );
-				assert.deepEqual( uv && Array.from( uv.array ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'from Texture_uv' );
+				const uv = uvOf( scene( { Texture_uv: [ 'float2[]', QUAD ] }, textured( 'string inputs:varname = "Texture_uv"' ) ) );
+				assert.deepEqual( first( uv ), [ 0, 0, 1, 0 ], 'from Texture_uv' );
 
 			} );
 
 			QUnit.test( 'uv: the reader\'s varname through a connection to a material input', ( assert ) => {
 
 				const material = `string inputs:frame:stPrimvarName = "myUVs"
-		${reader( 'string inputs:varname.connect = </root/mat.inputs:frame:stPrimvarName>' )}`;
-				assert.ok( uvOf( scene( 'myUVs', material ) ), 'has uv' );
+		${textured( 'string inputs:varname.connect = </root/mat.inputs:frame:stPrimvarName>' )}`;
+				assert.ok( uvOf( scene( { myUVs: [ 'float2[]', QUAD ] }, material ) ), 'has uv' );
+
+			} );
+
+			QUnit.test( 'uv: a reader that nothing uses does not decide', ( assert ) => {
+
+				const unused = `def Shader "Unused"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "unused"
+			float2 outputs:result
+		}`;
+				const uvs = { unused: [ 'float2[]', '[(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)]' ], st: [ 'texCoord2f[]', QUAD ] };
+				assert.deepEqual( first( uvOf( scene( uvs, textured( 'string inputs:varname = "st"', unused ) ) ) ), [ 0, 0, 1, 0 ], 'from st, which the texture reads' );
 
 			} );
 
 			QUnit.test( 'uv: a float2[] primvar with no material', ( assert ) => {
 
-				assert.ok( uvOf( scene( 'Texture_uv' ) ), 'has uv' );
+				assert.ok( uvOf( scene( { Texture_uv: [ 'float2[]', QUAD ] } ) ), 'has uv' );
 
 			} );
 
 			QUnit.test( 'uv: st and texCoord2f primvars, as before', ( assert ) => {
 
-				assert.ok( uvOf( scene( 'st' ) ), 'st' );
-				assert.ok( uvOf( scene( 'anything', '', 'texCoord2f[]' ) ), 'texCoord2f[]' );
+				assert.ok( uvOf( scene( { st: [ 'float2[]', QUAD ] } ) ), 'st' );
+				assert.ok( uvOf( scene( { anything: [ 'texCoord2f[]', QUAD ] } ) ), 'texCoord2f[]' );
 
 			} );
 
 			QUnit.test( 'uv: none from a float3[] primvar', ( assert ) => {
 
-				assert.notOk( uvOf( scene( 'color', '', 'float3[]' ).replace( /\[\((\d), (\d)\)/, '[($1, $2, 0)' ).replace( /\((\d), (\d)\)/g, '($1, $2, 0)' ) ), 'no uv' );
+				assert.notOk( uvOf( scene( { color: [ 'float3[]', '[(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]' ] } ) ), 'no uv' );
 
 			} );
 
