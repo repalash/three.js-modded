@@ -2337,9 +2337,10 @@ class USDComposer {
 
 	/**
 	 * The names of the primvars the material at `materialPath` reads texture coordinates from: the
-	 * `inputs:varname` of the UsdPrimvarReader_float2 shaders its outputs are connected to (through textures and
-	 * UsdTransform2d), in the order they are reached. The value can itself come through a connection, e.g. to the
-	 * material's `inputs:frame:stPrimvarName`. A reader that nothing uses is not followed.
+	 * `inputs:varname` of the UsdPrimvarReader_float2 shaders connected to a texture's `inputs:st`, directly or
+	 * through a UsdTransform2d's `inputs:in`, following the material's connections in the order they are reached.
+	 * The value can itself come through a connection, e.g. to the material's `inputs:frame:stPrimvarName`. A reader
+	 * that nothing uses, or one feeding another input (a transform's translation), is not a UV set.
 	 */
 	_getMaterialUVPrimvarNames( materialPath ) {
 
@@ -2348,32 +2349,38 @@ class USDComposer {
 
 		const visited = new Set();
 
-		const visit = ( primPath, depth ) => {
+		// `coordinates`: reached through a texture's `inputs:st` or a transform's `inputs:in`
+		const visit = ( primPath, depth, coordinates ) => {
 
-			if ( depth > 32 || visited.has( primPath ) ) return;
-			visited.add( primPath );
+			const key = primPath + ( coordinates ? ':st' : '' );
+			if ( depth > 32 || visited.has( key ) ) return;
+			visited.add( key );
 
 			const infoId = this._getAttributes( primPath )[ 'info:id' ] || this.specsByPath[ primPath ]?.fields?.[ 'info:id' ];
 
 			if ( infoId === 'UsdPrimvarReader_float2' ) {
 
+				if ( ! coordinates ) return;
 				const varname = this._resolveAttributeValue( primPath + '.inputs:varname' );
 				if ( typeof varname === 'string' && varname && ! names.includes( varname ) ) names.push( varname );
 				return;
 
 			}
 
-			// Follow the prim's connected inputs and outputs to the shaders that feed them
+			// A texture's coordinates come from `inputs:st`, a transform's from `inputs:in`; other shaders lead on to textures
+			const coordinateInput = infoId === 'UsdUVTexture' ? 'inputs:st' : ( infoId === 'UsdTransform2d' ? 'inputs:in' : null );
+
 			const attrMap = this.attributesByPrimPath.get( primPath );
 			if ( ! attrMap ) return;
 
 			for ( const [ attrName, attrSpec ] of attrMap ) {
 
 				if ( ! attrName.startsWith( 'inputs:' ) && ! attrName.startsWith( 'outputs:' ) ) continue;
+				if ( coordinateInput && attrName !== coordinateInput ) continue;
 
 				for ( const connection of attrSpec.fields?.connectionPaths || [] ) {
 
-					visit( String( connection ).replace( /<|>/g, '' ).split( '.' )[ 0 ], depth + 1 );
+					visit( String( connection ).replace( /<|>/g, '' ).split( '.' )[ 0 ], depth + 1, coordinateInput !== null );
 
 				}
 
@@ -2381,7 +2388,7 @@ class USDComposer {
 
 		};
 
-		visit( String( materialPath ).replace( /<|>/g, '' ), 0 );
+		visit( String( materialPath ).replace( /<|>/g, '' ), 0, false );
 		return names;
 
 	}

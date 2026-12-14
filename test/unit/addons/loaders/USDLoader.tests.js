@@ -185,6 +185,45 @@ def Xform "root"
 
 			} );
 
+			QUnit.test( 'uv: through a transform\'s input, not a reader feeding its translation', ( assert ) => {
+
+				const material = `token outputs:surface.connect = </root/mat/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			color3f inputs:diffuseColor.connect = </root/mat/Texture.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "Texture"
+		{
+			uniform token info:id = "UsdUVTexture"
+			float2 inputs:st.connect = </root/mat/Transform.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "Transform"
+		{
+			uniform token info:id = "UsdTransform2d"
+			float2 inputs:translation.connect = </root/mat/Offset.outputs:result>
+			float2 inputs:in.connect = </root/mat/Reader.outputs:result>
+			float2 outputs:result
+		}
+		def Shader "Offset"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "offset"
+			float2 outputs:result
+		}
+		def Shader "Reader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "st"
+			float2 outputs:result
+		}`;
+				const uvs = { offset: [ 'float2[]', '[(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)]' ], st: [ 'texCoord2f[]', QUAD ] };
+				assert.deepEqual( first( uvOf( scene( uvs, material ) ) ), [ 0, 0, 1, 0 ], 'from st, the transform\'s input' );
+
+			} );
+
 			QUnit.test( 'uv: a float2[] primvar with no material', ( assert ) => {
 
 				assert.ok( uvOf( scene( { Texture_uv: [ 'float2[]', QUAD ] } ) ), 'has uv' );
