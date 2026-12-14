@@ -89,6 +89,7 @@ class USDComposer {
 		this.imageLoader = new ImageLoader( manager );
 		this.texturePromises = [];
 		this._materialUVNames = null; // while a material is built: the primvars its textures read, in channel order
+		this._meshUVSources = new WeakMap(); // mesh → how its UV channels were built, shared with referenced layers' composers
 
 	}
 
@@ -898,6 +899,7 @@ class USDComposer {
 		if ( referencedData.specsByPath ) {
 
 			const composer = new USDComposer( this.manager );
+			composer._meshUVSources = this._meshUVSources;
 			composer.imageLoader.setCrossOrigin( this.imageLoader.crossOrigin );
 			composer.imageLoader.setPriority( this.imageLoader.priority );
 			composer.imageLoader.setCache( this.imageLoader.cache );
@@ -1308,14 +1310,14 @@ class USDComposer {
 		// Collect GeomSubsets for multi-material support
 		const geomSubsets = this._getGeomSubsets( path );
 
-		let geometry, material;
+		let geometry, material, uvNamesBySubset;
 
 		if ( geomSubsets.length > 0 ) {
 
 			const meshMaterialPath = this._getMaterialPath( path, spec.fields );
 
 			// the UV primvars of the material each subset is drawn with (the mesh's own where a subset has none)
-			const uvNamesBySubset = geomSubsets.map( subset => this._getMaterialUVPrimvarNames( subset.materialPath || meshMaterialPath ) );
+			uvNamesBySubset = geomSubsets.map( subset => this._getMaterialUVPrimvarNames( subset.materialPath || meshMaterialPath ) );
 
 			geometry = this._buildGeometryWithSubsets( attrs, geomSubsets, hasSkinning, uvNamesBySubset );
 
@@ -1329,6 +1331,7 @@ class USDComposer {
 		} else {
 
 			const uvNames = this._getMaterialUVPrimvarNames( this._resolveMeshMaterialPath( path, spec.fields ) );
+			uvNamesBySubset = [ uvNames ];
 			geometry = this._buildGeometry( path, attrs, hasSkinning, uvNames );
 			material = this._buildMaterial( path, spec.fields );
 
@@ -1433,6 +1436,8 @@ class USDComposer {
 
 		mesh.name = path.split( '/' ).pop();
 		this.applyTransform( mesh, spec.fields, attrs );
+
+		this._meshUVSources.set( mesh, { composer: this, path, hasSkinning, uvNamesBySubset } );
 
 		return mesh;
 
@@ -2307,12 +2312,14 @@ class USDComposer {
 			if ( depth > 32 || visited.has( key ) ) return;
 			visited.add( key );
 
-			const infoId = this._getAttributes( primPath )[ 'info:id' ] || this.specsByPath[ primPath ]?.fields?.[ 'info:id' ];
+			// with the active variants' overrides, as the textures read them
+			const attrs = this._getAttributes( primPath );
+			const infoId = attrs[ 'info:id' ] || this.specsByPath[ primPath ]?.fields?.[ 'info:id' ];
 
 			if ( infoId === 'UsdPrimvarReader_float2' ) {
 
 				if ( ! coordinates ) return;
-				const varname = this._resolveAttributeValue( primPath + '.inputs:varname' );
+				const varname = attrs[ 'inputs:varname' ];
 				if ( typeof varname === 'string' && varname && ! names.includes( varname ) ) names.push( varname );
 				return;
 
@@ -3096,6 +3103,46 @@ class USDComposer {
 		const material = new MeshPhysicalMaterial();
 		this._applyMaterial( material, materialPath );
 		mesh.material = material;
+
+		// The referenced layer built the geometry's UV channels for its own material
+		this._setMeshUVChannels( mesh, this._getMaterialUVPrimvarNames( materialPath ) );
+
+	}
+
+	/**
+	 * Gives a mesh built by this or a referenced layer's composer the UV channels of a material bound to it later:
+	 * channel k holds the k-th primvar in `uvNames` (see {@link USDComposer#_getMaterialUVPrimvarNames}). The geometry
+	 * is rebuilt, by the composer that built it, only when its channels hold other primvars.
+	 */
+	_setMeshUVChannels( mesh, uvNames ) {
+
+		const source = this._meshUVSources.get( mesh );
+		if ( ! source ) return;
+
+		const { composer, path, hasSkinning } = source;
+		const attrs = composer._getAttributes( path );
+		const channels = composer._findUVChannels( attrs, uvNames );
+		const same = source.uvNamesBySubset.every( names => composer._findUVChannels( attrs, names ).every( ( { uvs, uvIndices }, k ) =>
+			uvs === channels[ k ].uvs && uvIndices === channels[ k ].uvIndices ) );
+		if ( same ) return;
+
+		const geomSubsets = composer._getGeomSubsets( path );
+		const uvNamesBySubset = geomSubsets.length > 0 ? geomSubsets.map( () => uvNames ) : [ uvNames ];
+		const geometry = geomSubsets.length > 0 ?
+			composer._buildGeometryWithSubsets( attrs, geomSubsets, hasSkinning, uvNamesBySubset ) :
+			composer._buildGeometry( path, attrs, hasSkinning, uvNames );
+
+		// the same vertices in the same order: only the UV attributes change
+		for ( const name of [ 'uv', 'uv1', 'uv2', 'uv3' ] ) {
+
+			const attribute = geometry.getAttribute( name );
+			if ( attribute ) mesh.geometry.setAttribute( name, attribute );
+			else mesh.geometry.deleteAttribute( name );
+
+		}
+
+		geometry.dispose();
+		source.uvNamesBySubset = uvNamesBySubset;
 
 	}
 

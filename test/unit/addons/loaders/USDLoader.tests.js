@@ -1,6 +1,6 @@
 import { USDLoader } from '../../../../examples/jsm/loaders/USDLoader.js';
 import { USDAParser } from '../../../../examples/jsm/loaders/usd/USDAParser.js';
-import { USDComposer } from '../../../../examples/jsm/loaders/usd/USDComposer.js';
+import { USDComposer, SpecType } from '../../../../examples/jsm/loaders/usd/USDComposer.js';
 
 // A quad with texture coordinates in the primvars `uvs` ({ name: [typeName, values] }), bound to a Material whose body is `material`
 function scene( uvs, material = '' ) {
@@ -374,6 +374,129 @@ def Xform "root"
 				const names = composer._getMaterialUVPrimvarNames( '/root/mat' );
 				assert.deepEqual( names, [ 'detail', 'st' ], 'the material reaches the textures outside it' );
 				assert.strictEqual( composer._getTextureUVChannel( 'st', names ), 1, 'the color texture on the channel of st' );
+
+			} );
+
+			QUnit.test( 'uv: the reader\'s varname as a variant overrides it', ( assert ) => {
+
+				// the reader names st1; the selected variant of root changes it to st
+				const usda = `#usda 1.0
+def Xform "root" (
+	variants = {
+		string look = "plain"
+	}
+)
+{
+	def Mesh "quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [0, 1, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		texCoord2f[] primvars:st = ${QUAD} (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st1 = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+		rel material:binding = </root/mat>
+	}
+	def Material "mat"
+	{
+		${textured( 'string inputs:varname = "st1"' )}
+	}
+}
+`;
+				// the variant's specs as the USDC parser gives them (USDAParser reads no variantSet bodies)
+				const data = new USDAParser().parseData( usda );
+				data.specsByPath[ '/root' ].fields.variantSetChildren = [ 'look' ];
+				data.specsByPath[ '/root/{look=plain}' ] = { specType: SpecType.Variant, fields: { primChildren: [ 'mat' ] } };
+				data.specsByPath[ '/root/{look=plain}/mat' ] = { specType: SpecType.Prim, fields: { specifier: 'over', primChildren: [ 'Reader' ] } };
+				data.specsByPath[ '/root/{look=plain}/mat/Reader' ] = { specType: SpecType.Prim, fields: { specifier: 'over' } };
+				data.specsByPath[ '/root/{look=plain}/mat/Reader.inputs:varname' ] = { specType: SpecType.Attribute, fields: { typeName: 'string', default: 'st' } };
+
+				const composer = new USDComposer();
+				let geometry = null;
+				composer.compose( data, {}, {}, '' ).traverse( ( object ) => {
+
+					if ( object.isMesh ) geometry = object.geometry;
+
+				} );
+				assert.deepEqual( composer._getMaterialUVPrimvarNames( '/root/mat' ), [ 'st' ], 'the varname the variant sets' );
+				assert.deepEqual( first( geometry.attributes.uv ), [ 0, 0, 1, 0 ], 'uv: st, which the texture reads' );
+
+			} );
+
+			QUnit.test( 'uv: channels of a referenced mesh follow the material the referencing prim binds', ( assert ) => {
+
+				const tex = ( name, reader, varname ) => `def Shader "${name}"
+		{
+			uniform token info:id = "UsdUVTexture"
+			float2 inputs:st.connect = </root/mat/${reader}.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "${reader}"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "${varname}"
+			float2 outputs:result
+		}`;
+				// the geometry file: a mesh with st and st1, and no material
+				const geometryFile = `#usda 1.0
+def Xform "Geometry"
+{
+	def Mesh "quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [0, 1, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		texCoord2f[] primvars:st = ${QUAD} (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st1 = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+	}
+}
+`;
+				// the referencing prim binds a material whose normal map (reading st1) comes before its color (reading st)
+				const usda = `#usda 1.0
+def Xform "root"
+{
+	def Xform "model" (
+		prepend references = @./geometry.usda@
+	)
+	{
+		rel material:binding = </root/mat>
+	}
+	def Material "mat"
+	{
+		token outputs:surface.connect = </root/mat/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </root/mat/NormalTex.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </root/mat/ColorTex.outputs:rgb>
+			token outputs:surface
+		}
+		${tex( 'NormalTex', 'St1Reader', 'st1' )}
+		${tex( 'ColorTex', 'StReader', 'st' )}
+	}
+}
+`;
+				const parser = new USDAParser();
+				const composer = new USDComposer();
+				const group = composer.compose( parser.parseData( usda ), { 'geometry.usda': parser.parseData( geometryFile ) }, {}, '' );
+
+				let geometry = null;
+				group.traverse( ( object ) => {
+
+					if ( object.isMesh ) geometry = object.geometry;
+
+				} );
+				const names = composer._getMaterialUVPrimvarNames( '/root/mat' );
+				const attribute = ( channel ) => geometry.attributes[ channel === 0 ? 'uv' : 'uv' + channel ];
+				assert.deepEqual( Array.from( attribute( composer._getTextureUVChannel( 'st1', names ) ).array ).slice( 0, 2 ), [ 0.5, 0.5 ], 'the normal map\'s channel holds st1' );
+				assert.deepEqual( Array.from( attribute( composer._getTextureUVChannel( 'st', names ) ).array ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'the color texture\'s channel holds st' );
 
 			} );
 
