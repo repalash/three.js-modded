@@ -138,6 +138,53 @@ def Xform "root"
 
 			} );
 
+			QUnit.test( 'uv: each subset from the primvar its own material reads', ( assert ) => {
+
+				const usda = `#usda 1.0
+def Xform "root"
+{
+	def Mesh "quad"
+	{
+		int[] faceVertexCounts = [3, 3]
+		int[] faceVertexIndices = [0, 1, 2, 0, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		float2[] primvars:other = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st = ${QUAD} (
+			interpolation = "vertex"
+		)
+		def GeomSubset "first"
+		{
+			uniform token elementType = "face"
+			uniform token familyName = "materialBind"
+			int[] indices = [0]
+			rel material:binding = </root/a>
+		}
+		def GeomSubset "second"
+		{
+			uniform token elementType = "face"
+			uniform token familyName = "materialBind"
+			int[] indices = [1]
+			rel material:binding = </root/b>
+		}
+	}
+	def Material "a"
+	{
+		${textured( 'string inputs:varname = "other"', '', '/root/a' )}
+	}
+	def Material "b"
+	{
+		${textured( 'string inputs:varname = "st"', '', '/root/b' )}
+	}
+}
+`;
+				const uv = Array.from( uvOf( usda )?.array || [] );
+				assert.deepEqual( uv.slice( 0, 6 ), [ 0.5, 0.5, 0.5, 0.5, 0.5, 0.5 ], 'the first triangle from other' );
+				assert.deepEqual( uv.slice( 6, 12 ), [ 0, 0, 1, 1, 0, 1 ], 'the second triangle from st' );
+
+			} );
+
 			QUnit.test( 'uv: a float2[] primvar with no material', ( assert ) => {
 
 				assert.ok( uvOf( scene( { Texture_uv: [ 'float2[]', QUAD ] } ) ), 'has uv' );

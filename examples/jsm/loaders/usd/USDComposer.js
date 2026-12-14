@@ -1312,21 +1312,11 @@ class USDComposer {
 		if ( geomSubsets.length > 0 ) {
 
 			const meshMaterialPath = this._getMaterialPath( path, spec.fields );
-			const uvNames = [];
 
-			// the materials the subsets are drawn with (the mesh's own only where a subset has none: faces outside
-			// every subset get no group and are not drawn)
-			for ( const materialPath of geomSubsets.map( subset => subset.materialPath || meshMaterialPath ) ) {
+			// the UV primvars of the material each subset is drawn with (the mesh's own where a subset has none)
+			const uvNamesBySubset = geomSubsets.map( subset => this._getMaterialUVPrimvarNames( subset.materialPath || meshMaterialPath ) );
 
-				for ( const name of this._getMaterialUVPrimvarNames( materialPath ) ) {
-
-					if ( ! uvNames.includes( name ) ) uvNames.push( name );
-
-				}
-
-			}
-
-			geometry = this._buildGeometryWithSubsets( attrs, geomSubsets, hasSkinning, uvNames );
+			geometry = this._buildGeometryWithSubsets( attrs, geomSubsets, hasSkinning, uvNamesBySubset );
 
 			material = geomSubsets.map( subset => {
 
@@ -1933,7 +1923,7 @@ class USDComposer {
 
 	}
 
-	_buildGeometryWithSubsets( fields, geomSubsets, hasSkinning = false, uvNames = [] ) {
+	_buildGeometryWithSubsets( fields, geomSubsets, hasSkinning = false, uvNamesBySubset = [] ) {
 
 		const geometry = new BufferGeometry();
 
@@ -1950,7 +1940,9 @@ class USDComposer {
 		const holeFaces = holeMap.holeFaces;
 		const parentToHoles = holeMap.parentToHoles;
 
-		const { uvs, uvIndices } = this._findUVPrimvar( fields, uvNames );
+		// Each subset's UV set is the primvar its material reads, so subsets can use different ones
+		const subsetUVs = geomSubsets.map( ( subset, si ) => this._findUVPrimvar( fields, uvNamesBySubset[ si ] || [] ) );
+		const defaultUVs = this._findUVPrimvar( fields );
 		const { uvs2, uv2Indices } = this._findUV2Primvar( fields );
 		const normals = fields[ 'normals' ] || fields[ 'primvars:normals' ];
 		const normalIndicesRaw = fields[ 'normals:indices' ] || fields[ 'primvars:normals:indices' ];
@@ -2073,16 +2065,33 @@ class USDComposer {
 		// Triangulate original data using consistent pattern
 		const { indices: origIndices, pattern: triPattern } = this._triangulateIndicesWithPattern( faceVertexIndices, faceVertexCounts, points, holeMap );
 		const numFaceVertices = faceVertexCounts.reduce( ( a, b ) => a + b, 0 );
-		const faceVaryingIdentity = ( uvs && ! uvIndices && uvs.length / 2 === numFaceVertices ) ||
-			( uvs2 && ! uv2Indices && uvs2.length / 2 === numFaceVertices )
-			? this._applyTriangulationPattern( Array.from( { length: numFaceVertices }, ( _, i ) => i ), triPattern )
-			: null;
-		const origUvIndices = uvIndices
-			? this._applyTriangulationPattern( uvIndices, triPattern )
-			: ( uvs && uvs.length / 2 === numFaceVertices ? faceVaryingIdentity : null );
+		let faceVaryingIdentity = null;
+		const getFaceVaryingIdentity = () => faceVaryingIdentity ||= this._applyTriangulationPattern( Array.from( { length: numFaceVertices }, ( _, i ) => i ), triPattern );
+
+		// A UV set's values and, per triangulated corner, their index (null: one value per point)
+		const uvSources = new Map();
+		const uvSourceOf = ( { uvs, uvIndices } ) => {
+
+			if ( ! uvs || uvs.length === 0 ) return null;
+			if ( uvSources.has( uvs ) ) return uvSources.get( uvs );
+
+			const source = {
+				uvs,
+				indices: uvIndices
+					? this._applyTriangulationPattern( uvIndices, triPattern )
+					: ( uvs.length / 2 === numFaceVertices ? getFaceVaryingIdentity() : null )
+			};
+			uvSources.set( uvs, source );
+			return source;
+
+		};
+
+		const subsetUVSources = subsetUVs.map( uvSourceOf );
+		const defaultUVSource = uvSourceOf( defaultUVs );
+		const hasUVs = defaultUVSource !== null || subsetUVSources.some( source => source !== null );
 		const origUv2Indices = uv2Indices
 			? this._applyTriangulationPattern( uv2Indices, triPattern )
-			: ( uvs2 && uvs2.length / 2 === numFaceVertices ? faceVaryingIdentity : null );
+			: ( uvs2 && uvs2.length / 2 === numFaceVertices ? getFaceVaryingIdentity() : null );
 		const hasIndexedNormals = normals && normalIndicesRaw && normalIndicesRaw.length > 0;
 		const hasFaceVaryingNormals = normals && normals.length / 3 === numFaceVertices;
 		const origNormalIndices = hasIndexedNormals
@@ -2100,7 +2109,7 @@ class USDComposer {
 		// Build reordered vertex data
 		const vertexCount = triangleCount * 3;
 		const positions = new Float32Array( vertexCount * 3 );
-		const uvData = uvs ? new Float32Array( vertexCount * 2 ) : null;
+		const uvData = hasUVs ? new Float32Array( vertexCount * 2 ) : null;
 		const uv1Data = uvs2 ? new Float32Array( vertexCount * 2 ) : null;
 		const normalData = ( normals || vertexNormals ) ? new Float32Array( vertexCount * 3 ) : null;
 		const skinSrcIndices = jointIndices ? new Uint16Array( vertexCount * elementSize ) : null;
@@ -2109,6 +2118,8 @@ class USDComposer {
 		for ( let i = 0; i < sortedTriangles.length; i ++ ) {
 
 			const origTri = sortedTriangles[ i ].original;
+			const subsetIndex = sortedTriangles[ i ].subset;
+			const uvSource = ( subsetIndex >= 0 ? subsetUVSources[ subsetIndex ] : null ) || defaultUVSource;
 
 			for ( let v = 0; v < 3; v ++ ) {
 
@@ -2120,11 +2131,13 @@ class USDComposer {
 				positions[ newIdx * 3 + 1 ] = points[ pointIdx * 3 + 1 ];
 				positions[ newIdx * 3 + 2 ] = points[ pointIdx * 3 + 2 ];
 
-				if ( uvData && uvs ) {
+				if ( uvData && uvSource ) {
 
-					if ( origUvIndices ) {
+					const uvs = uvSource.uvs;
 
-						const uvIdx = origUvIndices[ origIdx ];
+					if ( uvSource.indices ) {
+
+						const uvIdx = uvSource.indices[ origIdx ];
 						uvData[ newIdx * 2 ] = uvs[ uvIdx * 2 ];
 						uvData[ newIdx * 2 + 1 ] = uvs[ uvIdx * 2 + 1 ];
 
