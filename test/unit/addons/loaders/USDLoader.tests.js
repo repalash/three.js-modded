@@ -708,6 +708,52 @@ def Xform "root"
 
 			} );
 
+			QUnit.test( 'uv: a texture without a coordinate connection reads the default UV set', ( assert ) => {
+
+				// the normal map reads detail; the color texture has no inputs:st connection
+				const material = `token outputs:surface.connect = </root/mat/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </root/mat/NormalTex.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </root/mat/ColorTex.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "NormalTex"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @normal.png@
+			float2 inputs:st.connect = </root/mat/DetailReader.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "DetailReader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "detail"
+			float2 outputs:result
+		}
+		def Shader "ColorTex"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @color.png@
+			float3 outputs:rgb
+		}`;
+				const usda = scene( { detail: [ 'float2[]', '[(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)]' ], st: [ 'texCoord2f[]', QUAD ] }, material );
+
+				const composer = new USDComposer();
+				composer._loadTexture = () => new Texture(); // no image is loaded in node
+				let mesh = null;
+				composer.compose( new USDAParser().parseData( usda ), {}, {}, '' ).traverse( ( object ) => {
+
+					if ( object.isMesh ) mesh = object;
+
+				} );
+				const uvs = ( texture ) => Array.from( mesh.geometry.attributes[ texture.channel === 0 ? 'uv' : 'uv' + texture.channel ].array );
+				assert.deepEqual( uvs( mesh.material.normalMap ).slice( 0, 2 ), [ 0.5, 0.5 ], 'the normal map\'s channel holds detail' );
+				assert.deepEqual( uvs( mesh.material.map ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'the color texture\'s channel holds the default set, st' );
+
+			} );
+
 			QUnit.test( 'uv: a float2[] primvar with no material', ( assert ) => {
 
 				assert.ok( uvOf( scene( { Texture_uv: [ 'float2[]', QUAD ] } ) ), 'has uv' );

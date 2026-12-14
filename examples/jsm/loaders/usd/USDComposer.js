@@ -43,6 +43,9 @@ import {
 // Pre-compiled regex patterns for performance
 const VARIANT_PATH_REGEX = /^(.+?)\/\{(\w+)=(\w+)\}\/(.+)$/;
 
+// Among a material's UV primvar names: the mesh's default UV set, read by a texture without an `inputs:st` connection
+const DEFAULT_UV_SET = Symbol( 'default UV set' );
+
 // Spec types (must match USDCParser)
 const SpecType = {
 	Unknown: 0,
@@ -2299,6 +2302,14 @@ class USDComposer {
 			// A texture's coordinates come from `inputs:st`, a transform's from `inputs:in`; other shaders lead on to textures
 			const coordinateInput = infoId === 'UsdUVTexture' ? 'inputs:st' : ( infoId === 'UsdTransform2d' ? 'inputs:in' : null );
 
+			// A texture without coordinates reads the mesh's default UV set, which takes a channel as a name does
+			if ( infoId === 'UsdUVTexture' && ! this.specsByPath[ primPath + '.inputs:st' ]?.fields?.connectionPaths?.length ) {
+
+				if ( ! names.includes( DEFAULT_UV_SET ) ) names.push( DEFAULT_UV_SET );
+				return;
+
+			}
+
 			const attrMap = this.attributesByPrimPath.get( primPath );
 			if ( ! attrMap ) return;
 
@@ -2329,7 +2340,7 @@ class USDComposer {
 	 */
 	_findUVPrimvar( fields, uvNames = [] ) {
 
-		if ( uvNames.length > 0 ) {
+		if ( uvNames.length > 0 && uvNames[ 0 ] !== DEFAULT_UV_SET ) {
 
 			const set = this._getUVSet( fields, uvNames[ 0 ] );
 			if ( set.uvs && set.uvs.length > 0 ) return set;
@@ -2384,7 +2395,9 @@ class USDComposer {
 		for ( let k = 1; k < 4; k ++ ) {
 
 			const name = uvNames[ k ] || ( k === 1 && uvNames.length < 2 ? 'st1' : null );
-			channels.push( name ? this._getUVSet( fields, name ) : { uvs: undefined, uvIndices: undefined, interpolation: undefined } );
+
+			if ( name === DEFAULT_UV_SET ) channels.push( this._findUVPrimvar( fields ) );
+			else channels.push( name ? this._getUVSet( fields, name ) : { uvs: undefined, uvIndices: undefined, interpolation: undefined } );
 
 		}
 
@@ -3912,9 +3925,17 @@ class USDComposer {
 	/**
 	 * The UV channel of a texture that reads the primvar `varname`: its place among the primvars the material being
 	 * built reads (`uvNames`, {@link USDComposer#_getMaterialUVPrimvarNames}), which is the geometry's attribute for that
-	 * channel (`uv`, `uv1`, ...). Outside a material, `st1` and `st2` are channels 1 and 2.
+	 * channel (`uv`, `uv1`, ...). Outside a material, `st1` and `st2` are channels 1 and 2. A texture without
+	 * coordinates reads the default UV set (`DEFAULT_UV_SET`).
 	 */
 	_getTextureUVChannel( varname, uvNames = this._materialUVNames ) {
+
+		if ( varname === DEFAULT_UV_SET ) {
+
+			const channel = uvNames ? uvNames.indexOf( DEFAULT_UV_SET ) : - 1;
+			return channel >= 0 && channel < 4 ? channel : 0;
+
+		}
 
 		if ( typeof varname !== 'string' || ! varname ) return 0;
 
@@ -3943,9 +3964,11 @@ class USDComposer {
 
 		// Check for UsdTransform2d connection via inputs:st and trace to PrimvarReader
 		let transformAttrs = null;
-		let uvChannel = 0; // Default to first UV set
 		const stAttrPath = shaderPath + '.inputs:st';
 		const stAttrSpec = this.specsByPath[ stAttrPath ];
+
+		// Without coordinates, the mesh's default UV set; else channel 0 unless a PrimvarReader names a set
+		let uvChannel = stAttrSpec?.fields?.connectionPaths?.length > 0 ? 0 : this._getTextureUVChannel( DEFAULT_UV_SET );
 
 		if ( stAttrSpec?.fields?.connectionPaths?.length > 0 ) {
 
