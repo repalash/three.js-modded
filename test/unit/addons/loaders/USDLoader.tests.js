@@ -270,6 +270,70 @@ def Xform "root"
 
 			} );
 
+			QUnit.test( 'uv: channels of the material a mesh without a binding is drawn with', ( assert ) => {
+
+				const tex = ( name, reader, varname ) => `def Shader "${name}"
+			{
+				uniform token info:id = "UsdUVTexture"
+				float2 inputs:st.connect = </root/Looks/mat/${reader}.outputs:result>
+				float3 outputs:rgb
+			}
+			def Shader "${reader}"
+			{
+				uniform token info:id = "UsdPrimvarReader_float2"
+				string inputs:varname = "${varname}"
+				float2 outputs:result
+			}`;
+				// no material:binding: the mesh is drawn with the material under /root/Looks
+				const usda = `#usda 1.0
+def Xform "root"
+{
+	def Mesh "quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [0, 1, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		texCoord2f[] primvars:st = ${QUAD} (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st1 = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+	}
+	def Scope "Looks"
+	{
+		def Material "mat"
+		{
+			token outputs:surface.connect = </root/Looks/mat/Surface.outputs:surface>
+			def Shader "Surface"
+			{
+				uniform token info:id = "UsdPreviewSurface"
+				normal3f inputs:normal.connect = </root/Looks/mat/NormalTex.outputs:rgb>
+				color3f inputs:diffuseColor.connect = </root/Looks/mat/ColorTex.outputs:rgb>
+				token outputs:surface
+			}
+			${tex( 'NormalTex', 'St1Reader', 'st1' )}
+			${tex( 'ColorTex', 'StReader', 'st' )}
+		}
+	}
+}
+`;
+				let geometry = null;
+				new USDLoader().parse( usda ).traverse( ( object ) => {
+
+					if ( object.isMesh ) geometry = object.geometry;
+
+				} );
+				const composer = new USDComposer();
+				composer.compose( new USDAParser().parseData( usda ), {}, {}, '' );
+				const normalChannel = composer._getTextureUVChannel( '/root/Looks/mat/NormalTex', 'st1' );
+				const colorChannel = composer._getTextureUVChannel( '/root/Looks/mat/ColorTex', 'st' );
+				const attribute = ( channel ) => geometry.attributes[ channel === 0 ? 'uv' : 'uv' + channel ];
+				assert.deepEqual( Array.from( attribute( normalChannel ).array ).slice( 0, 2 ), [ 0.5, 0.5 ], 'the normal map\'s channel holds st1' );
+				assert.deepEqual( Array.from( attribute( colorChannel ).array ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'the color texture\'s channel holds st' );
+
+			} );
+
 			QUnit.test( 'uv: a float2[] primvar with no material', ( assert ) => {
 
 				assert.ok( uvOf( scene( { Texture_uv: [ 'float2[]', QUAD ] } ) ), 'has uv' );

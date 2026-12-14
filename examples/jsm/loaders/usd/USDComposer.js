@@ -1327,7 +1327,7 @@ class USDComposer {
 
 		} else {
 
-			const uvNames = this._getMaterialUVPrimvarNames( this._getMaterialPath( path, spec.fields ) );
+			const uvNames = this._getMaterialUVPrimvarNames( this._resolveMeshMaterialPath( path, spec.fields ) );
 			geometry = this._buildGeometry( path, attrs, hasSkinning, uvNames );
 			material = this._buildMaterial( path, spec.fields );
 
@@ -2970,6 +2970,24 @@ class USDComposer {
 	_buildMaterial( meshPath, fields ) {
 
 		const material = new MeshPhysicalMaterial();
+		const materialPath = this._resolveMeshMaterialPath( meshPath, fields );
+
+		if ( materialPath ) {
+
+			this._applyMaterial( material, materialPath );
+
+		}
+
+		return material;
+
+	}
+
+	/**
+	 * The material a mesh without GeomSubsets is drawn with: its binding, a variant's binding, a binding below it,
+	 * else the first material under the root's Looks or Materials. {@link USDComposer#_buildMaterial} and the mesh's
+	 * UV channels both use it, so they agree.
+	 */
+	_resolveMeshMaterialPath( meshPath, fields ) {
 
 		let materialPath = null;
 		const materialBinding = fields[ 'material:binding' ];
@@ -3043,13 +3061,7 @@ class USDComposer {
 
 		}
 
-		if ( materialPath ) {
-
-			this._applyMaterial( material, materialPath );
-
-		}
-
-		return material;
+		return materialPath;
 
 	}
 
