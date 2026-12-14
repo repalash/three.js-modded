@@ -2330,7 +2330,24 @@ class USDComposer {
 
 		const uvs = fields[ 'primvars:st' ] || fields[ 'primvars:UVMap' ];
 		const uvIndices = fields[ 'primvars:st:indices' ];
-		return { uvs, uvIndices };
+		if ( uvs ) return { uvs, uvIndices };
+
+		// Else a UV set under another name with a plain float2 type, e.g. primvars:Texture_uv
+		for ( const key in fields ) {
+
+			if ( ! key.startsWith( 'primvars:' ) ) continue;
+			if ( key.endsWith( ':typeName' ) || key.endsWith( ':elementSize' ) || key.endsWith( ':indices' ) ) continue;
+			if ( key.includes( 'skel:' ) || key === 'primvars:st1' || key === 'primvars:st2' ) continue;
+
+			if ( fields[ key + ':typeName' ] === 'float2[]' && fields[ key ]?.length > 0 ) {
+
+				return { uvs: fields[ key ], uvIndices: fields[ key + ':indices' ] };
+
+			}
+
+		}
+
+		return { uvs: undefined, uvIndices: undefined };
 
 	}
 
