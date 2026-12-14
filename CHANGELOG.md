@@ -201,6 +201,8 @@ For each three.js revision, this file has:
   plain `float2[]` type (not `st1` or `st2`) that has a value per point or per face-vertex, or indices per face-vertex.
   Such a UV set (the Smithsonian's USDZ files: `primvars:Texture_uv`) was dropped, so textures sampled one texel.
   Meshes that had UVs keep the same ones, and a `float2[]` of another size (a constant) is not taken.
+- `USDLoader`: a `primvars:UVMap` UV set is expanded with its own `:indices`. It took `primvars:st:indices`, which a mesh
+  using `UVMap` does not have, so an indexed `UVMap` gave a `uv` attribute of another size than the vertices.
 
 ### 0.168.10009
 

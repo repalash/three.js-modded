@@ -2328,15 +2328,15 @@ class USDComposer {
 
 		}
 
-		const uvs = fields[ 'primvars:st' ] || fields[ 'primvars:UVMap' ];
-		const uvIndices = fields[ 'primvars:st:indices' ];
-		if ( uvs ) return { uvs, uvIndices };
+		if ( fields[ 'primvars:st' ] ) return { uvs: fields[ 'primvars:st' ], uvIndices: fields[ 'primvars:st:indices' ] };
+		if ( fields[ 'primvars:UVMap' ] ) return { uvs: fields[ 'primvars:UVMap' ], uvIndices: fields[ 'primvars:UVMap:indices' ] };
 
 		// Else a UV set under another name with a plain float2 type, e.g. primvars:Texture_uv. Only one the geometry
-		// can expand: indexed per face-vertex, or one value per point or per face-vertex (not a constant or a
-		// per-face value, whose uv would not match the vertices)
+		// can expand: indexed per face-vertex (the indices need faceVertexCounts to be triangulated), or one value
+		// per point or per face-vertex (not a constant or a per-face value, whose uv would not match the vertices)
 		const pointCount = fields[ 'points' ] ? fields[ 'points' ].length / 3 : 0;
 		const faceVertexCount = fields[ 'faceVertexIndices' ] ? fields[ 'faceVertexIndices' ].length : 0;
+		const triangulated = fields[ 'faceVertexCounts' ]?.length > 0;
 
 		for ( const key in fields ) {
 
@@ -2347,7 +2347,7 @@ class USDComposer {
 
 			const indices = fields[ key + ':indices' ];
 			const fits = indices && indices.length > 0 ?
-				indices.length === faceVertexCount :
+				triangulated && indices.length === faceVertexCount :
 				fields[ key ].length / 2 === pointCount || fields[ key ].length / 2 === faceVertexCount;
 
 			if ( fits ) return { uvs: fields[ key ], uvIndices: indices };

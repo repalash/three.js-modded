@@ -74,11 +74,56 @@ export default QUnit.module( 'Addons', () => {
 
 			} );
 
+			QUnit.test( 'uv: an indexed float2[] primvar only on faces the loader triangulates', ( assert ) => {
+
+				// no faceVertexCounts: the indices cannot be applied, so the three values would not match the six vertices
+				const usda = `#usda 1.0
+def Xform "root"
+{
+	def Mesh "tris"
+	{
+		int[] faceVertexIndices = [0, 1, 2, 0, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		float2[] primvars:Texture_uv = [(0, 0), (1, 0), (1, 1)]
+		int[] primvars:Texture_uv:indices = [0, 1, 2, 0, 2, 1]
+	}
+}
+`;
+				let geometry = null;
+				new USDLoader().parse( usda ).traverse( ( object ) => {
+
+					if ( object.isMesh ) geometry = object.geometry;
+
+				} );
+				const uv = geometry.attributes.uv;
+				assert.ok( ! uv || uv.count === geometry.attributes.position.count, 'no uv of another size than the vertices' );
+
+			} );
+
 			QUnit.test( 'uv: texCoord2f, st and UVMap come first, as before', ( assert ) => {
 
 				assert.deepEqual( uvOf( quad( { other: [ 'float2[]', HALF ], st: [ 'float2[]', QUAD ] } ) ), [ 0, 0, 1, 0 ], 'st' );
 				assert.deepEqual( uvOf( quad( { other: [ 'float2[]', HALF ], UVMap: [ 'float2[]', QUAD ] } ) ), [ 0, 0, 1, 0 ], 'UVMap' );
 				assert.deepEqual( uvOf( quad( { other: [ 'float2[]', HALF ], anything: [ 'texCoord2f[]', QUAD ] } ) ), [ 0, 0, 1, 0 ], 'texCoord2f[]' );
+
+			} );
+
+			QUnit.test( 'uv: UVMap with its own indices', ( assert ) => {
+
+				// two values; one index per face-vertex
+				const indexed = `float2[] primvars:UVMap = [(0.1, 0.1), (0.9, 0.9)] (
+			interpolation = "faceVarying"
+		)
+		int[] primvars:UVMap:indices = [0, 1, 1, 0]`;
+				let uv = null;
+				new USDLoader().parse( quad( {}, indexed ) ).traverse( ( object ) => {
+
+					if ( object.isMesh ) uv = object.geometry.attributes.uv;
+
+				} );
+				// the triangles' face-vertices 0, 1, 2 and 0, 2, 3 take values 0, 1, 1 and 0, 1, 0
+				assert.strictEqual( uv.count, 6, 'a value per vertex' );
+				assert.deepEqual( Array.from( uv.array ).map( v => Math.round( v * 10 ) / 10 ), [ 0.1, 0.1, 0.9, 0.9, 0.9, 0.9, 0.1, 0.1, 0.9, 0.9, 0.1, 0.1 ], 'by its own indices' );
 
 			} );
 
