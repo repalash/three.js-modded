@@ -1314,7 +1314,9 @@ class USDComposer {
 			const meshMaterialPath = this._getMaterialPath( path, spec.fields );
 			const uvNames = [];
 
-			for ( const materialPath of [ meshMaterialPath, ...geomSubsets.map( subset => subset.materialPath ) ] ) {
+			// the materials the subsets are drawn with (the mesh's own only where a subset has none: faces outside
+			// every subset get no group and are not drawn)
+			for ( const materialPath of geomSubsets.map( subset => subset.materialPath || meshMaterialPath ) ) {
 
 				for ( const name of this._getMaterialUVPrimvarNames( materialPath ) ) {
 

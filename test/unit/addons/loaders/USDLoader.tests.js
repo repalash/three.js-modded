@@ -30,18 +30,18 @@ def Xform "root"
 const QUAD = '[(0, 0), (1, 0), (1, 1), (0, 1)]';
 
 // A UsdPreviewSurface whose color is a texture read through the reader `Reader` (varname line given), plus `extra` shaders
-const textured = ( varname, extra = '' ) => `token outputs:surface.connect = </root/mat/Surface.outputs:surface>
+const textured = ( varname, extra = '', mat = '/root/mat' ) => `token outputs:surface.connect = <${mat}/Surface.outputs:surface>
 		${extra}
 		def Shader "Surface"
 		{
 			uniform token info:id = "UsdPreviewSurface"
-			color3f inputs:diffuseColor.connect = </root/mat/Texture.outputs:rgb>
+			color3f inputs:diffuseColor.connect = <${mat}/Texture.outputs:rgb>
 			token outputs:surface
 		}
 		def Shader "Texture"
 		{
 			uniform token info:id = "UsdUVTexture"
-			float2 inputs:st.connect = </root/mat/Reader.outputs:result>
+			float2 inputs:st.connect = <${mat}/Reader.outputs:result>
 			float3 outputs:rgb
 		}
 		def Shader "Reader"
@@ -96,6 +96,45 @@ export default QUnit.module( 'Addons', () => {
 		}`;
 				const uvs = { unused: [ 'float2[]', '[(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)]' ], st: [ 'texCoord2f[]', QUAD ] };
 				assert.deepEqual( first( uvOf( scene( uvs, textured( 'string inputs:varname = "st"', unused ) ) ) ), [ 0, 0, 1, 0 ], 'from st, which the texture reads' );
+
+			} );
+
+			QUnit.test( 'uv: from the materials the subsets are drawn with, not a mesh material they replace', ( assert ) => {
+
+				const usda = `#usda 1.0
+def Xform "root"
+{
+	def Mesh "quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [0, 1, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		float2[] primvars:other = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st = ${QUAD} (
+			interpolation = "vertex"
+		)
+		rel material:binding = </root/mat>
+		def GeomSubset "all"
+		{
+			uniform token elementType = "face"
+			uniform token familyName = "materialBind"
+			int[] indices = [0]
+			rel material:binding = </root/sub>
+		}
+	}
+	def Material "mat"
+	{
+		${textured( 'string inputs:varname = "other"' )}
+	}
+	def Material "sub"
+	{
+		${textured( 'string inputs:varname = "st"', '', '/root/sub' )}
+	}
+}
+`;
+				assert.deepEqual( first( uvOf( usda ) ), [ 0, 0, 1, 0 ], 'from st, which the subset\'s material reads' );
 
 			} );
 
