@@ -3,7 +3,7 @@ import { USDLoader } from '../../../../examples/jsm/loaders/USDLoader.js';
 // A quad with the primvars `uvs` ({ name: [typeName, values] }), and `extra` lines
 function quad( uvs, extra = '' ) {
 
-	const primvars = Object.entries( uvs ).map( ( [ name, [ typeName, values ] ] ) => `${typeName} primvars:${name} = ${values} (
+	const primvars = Object.entries( uvs ).map( ( [ name, [ typeName, values ]] ) => `${typeName} primvars:${name} = ${values} (
 			interpolation = "vertex"
 		)` ).join( '\n\t\t' );
 
@@ -55,6 +55,22 @@ export default QUnit.module( 'Addons', () => {
 			int[] indices = [0]
 		}`;
 				assert.ok( uvOf( quad( { Texture_uv: [ 'float2[]', QUAD ] }, subset ) ), 'with subsets' );
+
+			} );
+
+			QUnit.test( 'uv: not from a float2[] primvar of another size than the points or face-vertices', ( assert ) => {
+
+				// one value (constant): a uv attribute of one item would not match the six vertices
+				const constant = `float2[] primvars:scale = [(2, 2)] (
+			interpolation = "constant"
+		)`;
+				assert.notOk( uvOf( quad( {}, constant ) ), 'constant' );
+				assert.notOk( uvOf( quad( { half: [ 'float2[]', '[(0, 0), (1, 1)]' ] } ) ), 'two values for four points' );
+
+				// one per face-vertex, or indexed per face-vertex, is a UV set
+				const faceVarying = `float2[] primvars:Texture_uv = [(0, 0), (1, 0), (1, 1), (0, 1)]
+		int[] primvars:Texture_uv:indices = [0, 1, 2, 3]`;
+				assert.deepEqual( uvOf( quad( {}, faceVarying ) ), [ 0, 0, 1, 0 ], 'indexed per face-vertex' );
 
 			} );
 
