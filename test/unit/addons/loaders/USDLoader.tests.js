@@ -1,3 +1,4 @@
+import { Texture } from '../../../../src/textures/Texture.js';
 import { USDLoader } from '../../../../examples/jsm/loaders/USDLoader.js';
 import { USDAParser } from '../../../../examples/jsm/loaders/usd/USDAParser.js';
 import { USDComposer, SpecType } from '../../../../examples/jsm/loaders/usd/USDComposer.js';
@@ -497,6 +498,71 @@ def Xform "root"
 				const attribute = ( channel ) => geometry.attributes[ channel === 0 ? 'uv' : 'uv' + channel ];
 				assert.deepEqual( Array.from( attribute( composer._getTextureUVChannel( 'st1', names ) ).array ).slice( 0, 2 ), [ 0.5, 0.5 ], 'the normal map\'s channel holds st1' );
 				assert.deepEqual( Array.from( attribute( composer._getTextureUVChannel( 'st', names ) ).array ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'the color texture\'s channel holds st' );
+
+			} );
+
+			QUnit.test( 'uv: a texture\'s channel through a chain of transforms', ( assert ) => {
+
+				// the normal map reads st1 directly; the color reads st through two transforms
+				const material = `token outputs:surface.connect = </root/mat/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </root/mat/NormalTex.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </root/mat/ColorTex.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "NormalTex"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @normal.png@
+			float2 inputs:st.connect = </root/mat/St1Reader.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "St1Reader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "st1"
+			float2 outputs:result
+		}
+		def Shader "ColorTex"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @color.png@
+			float2 inputs:st.connect = </root/mat/Outer.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "Outer"
+		{
+			uniform token info:id = "UsdTransform2d"
+			float2 inputs:in.connect = </root/mat/Inner.outputs:result>
+			float2 outputs:result
+		}
+		def Shader "Inner"
+		{
+			uniform token info:id = "UsdTransform2d"
+			float2 inputs:in.connect = </root/mat/StReader.outputs:result>
+			float2 outputs:result
+		}
+		def Shader "StReader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "st"
+			float2 outputs:result
+		}`;
+				const usda = scene( { st: [ 'texCoord2f[]', QUAD ], st1: [ 'texCoord2f[]', '[(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)]' ] }, material );
+
+				const composer = new USDComposer();
+				composer.compose( new USDAParser().parseData( usda ), {}, {}, '' );
+				const names = composer._getMaterialUVPrimvarNames( '/root/mat' );
+				assert.deepEqual( names, [ 'st1', 'st' ], 'the material reads st1, then st through the transforms' );
+
+				// the channel the color texture is built with (no image is loaded in node)
+				composer._loadTexture = () => new Texture();
+				composer._materialUVNames = names;
+				const texture = composer._getTextureFromConnection( '/root/mat/ColorTex.outputs:rgb' );
+				composer._materialUVNames = null;
+				assert.strictEqual( texture && texture.channel, 1, 'the color texture on the channel of st' );
 
 			} );
 

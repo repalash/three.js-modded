@@ -3932,28 +3932,29 @@ class USDComposer {
 				const stAttrs = this._getAttributes( stPath );
 				const stInfoId = stAttrs[ 'info:id' ] || stSpec.fields[ 'info:id' ];
 
-				if ( stInfoId === 'UsdTransform2d' ) {
+				// The texture takes the transform next to it
+				if ( stInfoId === 'UsdTransform2d' ) transformAttrs = stAttrs;
 
-					transformAttrs = stAttrs;
+				// Follow the coordinates through transforms (`inputs:in`) to the PrimvarReader, as
+				// _getMaterialUVPrimvarNames does, to find the UV set
+				let coordAttrs = stAttrs;
+				let coordInfoId = stInfoId;
+				let coordPath = stPath;
 
-					// Trace to PrimvarReader to find UV set
-					const inAttrPath = stPath + '.inputs:in';
-					const inAttrSpec = this.specsByPath[ inAttrPath ];
+				for ( let depth = 0; coordInfoId === 'UsdTransform2d' && depth < 32; depth ++ ) {
 
-					if ( inAttrSpec?.fields?.connectionPaths?.length > 0 ) {
+					const inConnPath = this.specsByPath[ coordPath + '.inputs:in' ]?.fields?.connectionPaths?.[ 0 ];
+					if ( ! inConnPath ) break;
 
-						const inConnPath = inAttrSpec.fields.connectionPaths[ 0 ];
-						const primvarPath = inConnPath.replace( /<|>/g, '' ).split( '.' )[ 0 ];
-						const primvarAttrs = this._getAttributes( primvarPath );
+					coordPath = String( inConnPath ).replace( /<|>/g, '' ).split( '.' )[ 0 ];
+					coordAttrs = this._getAttributes( coordPath );
+					coordInfoId = coordAttrs[ 'info:id' ] || this.specsByPath[ coordPath ]?.fields?.[ 'info:id' ];
 
-						uvChannel = this._getTextureUVChannel( primvarAttrs[ 'inputs:varname' ] );
+				}
 
-					}
+				if ( coordInfoId === 'UsdPrimvarReader_float2' ) {
 
-				} else if ( stInfoId === 'UsdPrimvarReader_float2' ) {
-
-					// Direct connection to PrimvarReader
-					uvChannel = this._getTextureUVChannel( stAttrs[ 'inputs:varname' ] );
+					uvChannel = this._getTextureUVChannel( coordAttrs[ 'inputs:varname' ] );
 
 				}
 
