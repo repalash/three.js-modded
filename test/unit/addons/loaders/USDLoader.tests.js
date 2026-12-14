@@ -60,14 +60,14 @@ export default QUnit.module( 'Addons', () => {
 
 			QUnit.test( 'uv: not from a float2[] primvar of another size than the points or face-vertices', ( assert ) => {
 
-				// one value (constant): a uv attribute of one item would not match the six vertices
+				// a constant: one value for six vertices
 				const constant = `float2[] primvars:scale = [(2, 2)] (
 			interpolation = "constant"
 		)`;
 				assert.notOk( uvOf( quad( {}, constant ) ), 'constant' );
 				assert.notOk( uvOf( quad( { half: [ 'float2[]', '[(0, 0), (1, 1)]' ] } ) ), 'two values for four points' );
 
-				// one per face-vertex, or indexed per face-vertex, is a UV set
+				// indexed per face-vertex: a UV set
 				const faceVarying = `float2[] primvars:Texture_uv = [(0, 0), (1, 0), (1, 1), (0, 1)]
 		int[] primvars:Texture_uv:indices = [0, 1, 2, 3]`;
 				assert.deepEqual( uvOf( quad( {}, faceVarying ) ), [ 0, 0, 1, 0 ], 'indexed per face-vertex' );
@@ -76,7 +76,7 @@ export default QUnit.module( 'Addons', () => {
 
 			QUnit.test( 'uv: an indexed float2[] primvar only on faces the loader triangulates', ( assert ) => {
 
-				// no faceVertexCounts: the indices cannot be applied, so the three values would not match the six vertices
+				// no faceVertexCounts: the indices cannot be applied
 				const usda = `#usda 1.0
 def Xform "root"
 {
@@ -121,7 +121,7 @@ def Xform "root"
 					if ( object.isMesh ) uv = object.geometry.attributes.uv;
 
 				} );
-				// the triangles' face-vertices 0, 1, 2 and 0, 2, 3 take values 0, 1, 1 and 0, 1, 0
+				// face-vertices 0 1 2, 0 2 3 -> values 0 1 1, 0 1 0
 				assert.strictEqual( uv.count, 6, 'a value per vertex' );
 				assert.deepEqual( Array.from( uv.array ).map( v => Math.round( v * 10 ) / 10 ), [ 0.1, 0.1, 0.9, 0.9, 0.9, 0.9, 0.1, 0.1, 0.9, 0.9, 0.1, 0.1 ], 'by its own indices' );
 
