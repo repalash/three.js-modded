@@ -566,6 +566,53 @@ def Xform "root"
 
 			} );
 
+			QUnit.test( 'uv: constant and uniform primvars give every corner its value', ( assert ) => {
+
+				// two triangles; the material reads `fixed` (one value) or `perFace` (one per face)
+				const quad = ( name, values, subsets ) => `#usda 1.0
+def Xform "root"
+{
+	def Mesh "quad"
+	{
+		int[] faceVertexCounts = [3, 3]
+		int[] faceVertexIndices = [0, 1, 2, 0, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		texCoord2f[] primvars:st = ${QUAD} (
+			interpolation = "vertex"
+		)
+		float2[] primvars:${name} = ${values}
+		rel material:binding = </root/mat>
+		${subsets ? `def GeomSubset "all"
+		{
+			uniform token elementType = "face"
+			uniform token familyName = "materialBind"
+			int[] indices = [0, 1]
+			rel material:binding = </root/mat>
+		}` : ''}
+	}
+	def Material "mat"
+	{
+		${textured( `string inputs:varname = "${name}"` )}
+	}
+}
+`;
+				for ( const subsets of [ false, true ] ) {
+
+					const constant = uvOf( quad( 'fixed', '[(0.25, 0.75)]', subsets ) );
+					assert.strictEqual( constant.count, 6, `constant: a value per corner${subsets ? ', with subsets' : ''}` );
+					assert.deepEqual( Array.from( constant.array ).slice( 8, 12 ), [ 0.25, 0.75, 0.25, 0.75 ], 'constant: the one value' );
+
+					const uniform = uvOf( quad( 'perFace', '[(0.25, 0.25), (0.75, 0.75)]', subsets ) );
+					assert.strictEqual( uniform.count, 6, `uniform: a value per corner${subsets ? ', with subsets' : ''}` );
+					assert.deepEqual( Array.from( uniform.array ), [ 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75 ], 'uniform: each face\'s value' );
+
+				}
+
+				const unmatched = uvOf( quad( 'odd', '[(0, 0), (1, 1), (0.5, 0.5)]', false ) );
+				assert.notOk( unmatched && unmatched.count !== 6, 'no uv of another size than the corners' );
+
+			} );
+
 			QUnit.test( 'uv: a float2[] primvar with no material', ( assert ) => {
 
 				assert.ok( uvOf( scene( { Texture_uv: [ 'float2[]', QUAD ] } ) ), 'has uv' );

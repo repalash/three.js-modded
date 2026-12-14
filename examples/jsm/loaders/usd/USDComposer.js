@@ -1826,7 +1826,6 @@ class USDComposer {
 
 		}
 
-		const numFaceVertices = faceVertexIndices ? faceVertexIndices.length : 0;
 		const uvChannels = this._findUVChannels( fields, uvNames );
 
 		for ( let channel = 0; channel < uvChannels.length; channel ++ ) {
@@ -1834,28 +1833,10 @@ class USDComposer {
 			const { uvs, uvIndices } = uvChannels[ channel ];
 			if ( ! uvs || uvs.length === 0 ) continue;
 
-			let uvData = uvs;
+			const cornerIndices = this._getPrimvarCornerIndices( uvs.length / 2, uvIndices, indices, triPattern, faceVertexCounts, points.length / 3 );
+			if ( ! cornerIndices ) continue;
 
-			if ( uvIndices && uvIndices.length > 0 && triPattern ) {
-
-				const triangulatedUvIndices = this._applyTriangulationPattern( uvIndices, triPattern );
-				uvData = this._expandAttribute( uvs, triangulatedUvIndices, 2 );
-
-			} else if ( indices && uvs.length / 2 === points.length / 3 ) {
-
-				uvData = this._expandAttribute( uvs, indices, 2 );
-
-			} else if ( triPattern && uvs.length / 2 === numFaceVertices ) {
-
-				// Per-face-vertex UVs (faceVarying, no separate indices)
-				const uvIndicesFromPattern = this._applyTriangulationPattern(
-					Array.from( { length: numFaceVertices }, ( _, i ) => i ),
-					triPattern
-				);
-				uvData = this._expandAttribute( uvs, uvIndicesFromPattern, 2 );
-
-			}
-
+			const uvData = this._expandAttribute( uvs, cornerIndices, 2 );
 			geometry.setAttribute( channel === 0 ? 'uv' : 'uv' + channel, new BufferAttribute( new Float32Array( uvData ), 2 ) );
 
 		}
@@ -2042,22 +2023,16 @@ class USDComposer {
 		// Triangulate original data using consistent pattern
 		const { indices: origIndices, pattern: triPattern } = this._triangulateIndicesWithPattern( faceVertexIndices, faceVertexCounts, points, holeMap );
 		const numFaceVertices = faceVertexCounts.reduce( ( a, b ) => a + b, 0 );
-		let faceVaryingIdentity = null;
-		const getFaceVaryingIdentity = () => faceVaryingIdentity ||= this._applyTriangulationPattern( Array.from( { length: numFaceVertices }, ( _, i ) => i ), triPattern );
 
-		// A UV set's values and, per triangulated corner, their index (null: one value per point)
+		// A UV set's values and, per triangulated corner, their index (null: its size matches no interpolation)
 		const uvSources = new Map();
 		const uvSourceOf = ( { uvs, uvIndices } ) => {
 
 			if ( ! uvs || uvs.length === 0 ) return null;
 			if ( uvSources.has( uvs ) ) return uvSources.get( uvs );
 
-			const source = {
-				uvs,
-				indices: uvIndices
-					? this._applyTriangulationPattern( uvIndices, triPattern )
-					: ( uvs.length / 2 === numFaceVertices ? getFaceVaryingIdentity() : null )
-			};
+			const indices = this._getPrimvarCornerIndices( uvs.length / 2, uvIndices, origIndices, triPattern, faceVertexCounts, points.length / 3 );
+			const source = indices ? { uvs, indices } : null;
 			uvSources.set( uvs, source );
 			return source;
 
@@ -2112,20 +2087,9 @@ class USDComposer {
 					const uvSource = ( subsetIndex >= 0 ? subsetUVSources[ channel ][ subsetIndex ] : null ) || defaultUVSources[ channel ];
 					if ( ! uvSource ) continue;
 
-					const uvs = uvSource.uvs;
-
-					if ( uvSource.indices ) {
-
-						const uvIdx = uvSource.indices[ origIdx ];
-						uvData[ newIdx * 2 ] = uvs[ uvIdx * 2 ];
-						uvData[ newIdx * 2 + 1 ] = uvs[ uvIdx * 2 + 1 ];
-
-					} else if ( uvs.length / 2 === points.length / 3 ) {
-
-						uvData[ newIdx * 2 ] = uvs[ pointIdx * 2 ];
-						uvData[ newIdx * 2 + 1 ] = uvs[ pointIdx * 2 + 1 ];
-
-					}
+					const uvIdx = uvSource.indices[ origIdx ];
+					uvData[ newIdx * 2 ] = uvSource.uvs[ uvIdx * 2 ];
+					uvData[ newIdx * 2 + 1 ] = uvSource.uvs[ uvIdx * 2 + 1 ];
 
 				}
 
@@ -2437,6 +2401,46 @@ class USDComposer {
 		}
 
 		return channels;
+
+	}
+
+	/**
+	 * For each emitted corner, the index of its value in a primvar of `count` values. The parsers keep no
+	 * interpolation, so it comes from the size: the primvar's own `valueIndices` (per face-vertex), one value per
+	 * point (vertex, varying), per face-vertex (faceVarying), per face (uniform), or one (constant). Null when the
+	 * size matches none of these.
+	 *
+	 * `pointIndices` are the corners' points (the triangulated faceVertexIndices), `triPattern` the face-vertex
+	 * each corner comes from (null when the faces are not triangulated here).
+	 */
+	_getPrimvarCornerIndices( count, valueIndices, pointIndices, triPattern, faceVertexCounts, pointCount ) {
+
+		const faceVertex = ( i ) => triPattern ? triPattern[ i ] : i;
+		const cornerCount = triPattern ? triPattern.length : ( pointIndices ? pointIndices.length : pointCount );
+		const corners = ( indexOf ) => Array.from( { length: cornerCount }, ( _, i ) => indexOf( i ) );
+
+		if ( valueIndices && valueIndices.length > 0 ) return corners( i => valueIndices[ faceVertex( i ) ] );
+		if ( count === pointCount ) return pointIndices || corners( i => i );
+
+		const faceVertexCount = faceVertexCounts && faceVertexCounts.length > 0 ? faceVertexCounts.reduce( ( a, b ) => a + b, 0 ) : cornerCount;
+		if ( count === faceVertexCount ) return corners( faceVertex );
+
+		if ( faceVertexCounts && count === faceVertexCounts.length ) {
+
+			const faceOf = new Int32Array( faceVertexCount );
+			for ( let face = 0, offset = 0; face < faceVertexCounts.length; offset += faceVertexCounts[ face ++ ] ) {
+
+				faceOf.fill( face, offset, offset + faceVertexCounts[ face ] );
+
+			}
+
+			return corners( i => faceOf[ faceVertex( i ) ] );
+
+		}
+
+		if ( count === 1 ) return new Array( cornerCount ).fill( 0 );
+
+		return null;
 
 	}
 
