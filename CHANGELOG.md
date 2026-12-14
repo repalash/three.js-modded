@@ -21,6 +21,8 @@ For each three.js revision, this file has:
   `UsdPrimvarReader_float2` its textures are connected to (its value also through a connection, such as
   `inputs:frame:stPrimvarName`); else a `texCoord2f` primvar, `st` or `UVMap` as before; else a `float2[]` primvar. A UV set with another name and a plain
   `float2[]` type (the Smithsonian's USDZ files: `primvars:Texture_uv`) was dropped, so textures sampled one texel.
+  Textures that read different primvars get a channel each: the k-th primvar the material's textures read is the
+  `uv`, `uv1`, `uv2` or `uv3` attribute and the texture's `channel` (before, `st1` and `st2` only, by name).
 
 ## r168
 

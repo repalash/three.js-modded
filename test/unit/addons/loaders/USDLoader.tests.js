@@ -1,4 +1,6 @@
 import { USDLoader } from '../../../../examples/jsm/loaders/USDLoader.js';
+import { USDAParser } from '../../../../examples/jsm/loaders/usd/USDAParser.js';
+import { USDComposer } from '../../../../examples/jsm/loaders/usd/USDComposer.js';
 
 // A quad with texture coordinates in the primvars `uvs` ({ name: [typeName, values] }), bound to a Material whose body is `material`
 function scene( uvs, material = '' ) {
@@ -221,6 +223,50 @@ def Xform "root"
 		}`;
 				const uvs = { offset: [ 'float2[]', '[(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)]' ], st: [ 'texCoord2f[]', QUAD ] };
 				assert.deepEqual( first( uvOf( scene( uvs, material ) ) ), [ 0, 0, 1, 0 ], 'from st, the transform\'s input' );
+
+			} );
+
+			QUnit.test( 'uv: a channel per primvar the material\'s textures read', ( assert ) => {
+
+				const tex = ( name, reader ) => `def Shader "${name}"
+		{
+			uniform token info:id = "UsdUVTexture"
+			float2 inputs:st.connect = </root/mat/${reader}.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "${reader}"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "${reader === 'DetailReader' ? 'detail' : 'st'}"
+			float2 outputs:result
+		}`;
+				// the normal map (reading detail) comes before the color (reading st)
+				const material = `token outputs:surface.connect = </root/mat/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </root/mat/NormalTex.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </root/mat/ColorTex.outputs:rgb>
+			token outputs:surface
+		}
+		${tex( 'NormalTex', 'DetailReader' )}
+		${tex( 'ColorTex', 'StReader' )}`;
+				const uvs = { detail: [ 'float2[]', '[(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)]' ], st: [ 'texCoord2f[]', QUAD ] };
+				const usda = scene( uvs, material );
+
+				let geometry = null;
+				new USDLoader().parse( usda ).traverse( ( object ) => {
+
+					if ( object.isMesh ) geometry = object.geometry;
+
+				} );
+				assert.deepEqual( Array.from( geometry.attributes.uv.array ).slice( 0, 2 ), [ 0.5, 0.5 ], 'uv: detail, the first primvar read' );
+				assert.deepEqual( geometry.attributes.uv1 && Array.from( geometry.attributes.uv1.array ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'uv1: st' );
+
+				const composer = new USDComposer();
+				composer.compose( new USDAParser().parseData( usda ), {}, {}, '' );
+				assert.strictEqual( composer._getTextureUVChannel( '/root/mat/NormalTex', 'detail' ), 0, 'the normal map on channel 0' );
+				assert.strictEqual( composer._getTextureUVChannel( '/root/mat/ColorTex', 'st' ), 1, 'the color texture on channel 1' );
 
 			} );
 
