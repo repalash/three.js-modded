@@ -1311,9 +1311,20 @@ class USDComposer {
 
 		if ( geomSubsets.length > 0 ) {
 
-			geometry = this._buildGeometryWithSubsets( attrs, geomSubsets, hasSkinning );
-
 			const meshMaterialPath = this._getMaterialPath( path, spec.fields );
+			const uvNames = [];
+
+			for ( const materialPath of [ meshMaterialPath, ...geomSubsets.map( subset => subset.materialPath ) ] ) {
+
+				for ( const name of this._getMaterialUVPrimvarNames( materialPath ) ) {
+
+					if ( ! uvNames.includes( name ) ) uvNames.push( name );
+
+				}
+
+			}
+
+			geometry = this._buildGeometryWithSubsets( attrs, geomSubsets, hasSkinning, uvNames );
 
 			material = geomSubsets.map( subset => {
 
@@ -1324,7 +1335,8 @@ class USDComposer {
 
 		} else {
 
-			geometry = this._buildGeometry( path, attrs, hasSkinning );
+			const uvNames = this._getMaterialUVPrimvarNames( this._getMaterialPath( path, spec.fields ) );
+			geometry = this._buildGeometry( path, attrs, hasSkinning, uvNames );
 			material = this._buildMaterial( path, spec.fields );
 
 		}
@@ -1734,7 +1746,7 @@ class USDComposer {
 
 	}
 
-	_buildGeometry( path, fields, hasSkinning = false ) {
+	_buildGeometry( path, fields, hasSkinning = false, uvNames = [] ) {
 
 		const geometry = new BufferGeometry();
 
@@ -1816,7 +1828,7 @@ class USDComposer {
 
 		}
 
-		const { uvs, uvIndices } = this._findUVPrimvar( fields );
+		const { uvs, uvIndices } = this._findUVPrimvar( fields, uvNames );
 		const numFaceVertices = faceVertexIndices ? faceVertexIndices.length : 0;
 
 		if ( uvs && uvs.length > 0 ) {
@@ -1919,7 +1931,7 @@ class USDComposer {
 
 	}
 
-	_buildGeometryWithSubsets( fields, geomSubsets, hasSkinning = false ) {
+	_buildGeometryWithSubsets( fields, geomSubsets, hasSkinning = false, uvNames = [] ) {
 
 		const geometry = new BufferGeometry();
 
@@ -1936,7 +1948,7 @@ class USDComposer {
 		const holeFaces = holeMap.holeFaces;
 		const parentToHoles = holeMap.parentToHoles;
 
-		const { uvs, uvIndices } = this._findUVPrimvar( fields );
+		const { uvs, uvIndices } = this._findUVPrimvar( fields, uvNames );
 		const { uvs2, uv2Indices } = this._findUV2Primvar( fields );
 		const normals = fields[ 'normals' ] || fields[ 'primvars:normals' ];
 		const normalIndicesRaw = fields[ 'normals:indices' ] || fields[ 'primvars:normals:indices' ];
@@ -2308,7 +2320,58 @@ class USDComposer {
 
 	}
 
-	_findUVPrimvar( fields ) {
+	/**
+	 * The names of the primvars the material at `materialPath` reads texture coordinates from: the
+	 * `inputs:varname` of its UsdPrimvarReader_float2 shaders (the value can come through a connection, e.g.
+	 * to the material's `inputs:frame:stPrimvarName`), in prim order. A UsdPreviewSurface texture reads its
+	 * coordinates through such a reader, so this names the mesh's UV set whatever it is called.
+	 */
+	_getMaterialUVPrimvarNames( materialPath ) {
+
+		const names = [];
+		if ( ! materialPath ) return names;
+
+		const visit = ( path, depth ) => {
+
+			if ( depth > 16 ) return;
+
+			for ( const child of this.childrenByPath.get( path ) || [] ) {
+
+				const infoId = this._getAttributes( child.path )[ 'info:id' ] || this.specsByPath[ child.path ]?.fields?.[ 'info:id' ];
+
+				if ( infoId === 'UsdPrimvarReader_float2' ) {
+
+					const varname = this._resolveAttributeValue( child.path + '.inputs:varname' );
+					if ( typeof varname === 'string' && varname && ! names.includes( varname ) ) names.push( varname );
+
+				}
+
+				visit( child.path, depth + 1 );
+
+			}
+
+		};
+
+		visit( String( materialPath ).replace( /<|>/g, '' ), 0 );
+		return names;
+
+	}
+
+	/**
+	 * The mesh's UV set: the primvar the material reads (`uvNames`, from {@link USDComposer#_getMaterialUVPrimvarNames}),
+	 * else a primvar typed as texture coordinates (texCoord2f), else `st` or `UVMap`, else any `float2` primvar.
+	 * `st1` and `st2` are the second and third sets (see {@link USDComposer#_findUV2Primvar}).
+	 */
+	_findUVPrimvar( fields, uvNames = [] ) {
+
+		for ( const name of uvNames ) {
+
+			if ( name === 'st1' || name === 'st2' ) continue;
+
+			const uvs = fields[ 'primvars:' + name ];
+			if ( uvs && uvs.length > 0 ) return { uvs, uvIndices: fields[ 'primvars:' + name + ':indices' ] };
+
+		}
 
 		for ( const key in fields ) {
 
@@ -2328,9 +2391,25 @@ class USDComposer {
 
 		}
 
-		const uvs = fields[ 'primvars:st' ] || fields[ 'primvars:UVMap' ];
-		const uvIndices = fields[ 'primvars:st:indices' ];
-		return { uvs, uvIndices };
+		if ( fields[ 'primvars:st' ] ) return { uvs: fields[ 'primvars:st' ], uvIndices: fields[ 'primvars:st:indices' ] };
+		if ( fields[ 'primvars:UVMap' ] ) return { uvs: fields[ 'primvars:UVMap' ], uvIndices: fields[ 'primvars:UVMap:indices' ] };
+
+		// A UV set under another name with a plain float2 type, e.g. one a material reads by a name not found above
+		for ( const key in fields ) {
+
+			if ( ! key.startsWith( 'primvars:' ) ) continue;
+			if ( key.endsWith( ':typeName' ) || key.endsWith( ':elementSize' ) || key.endsWith( ':indices' ) ) continue;
+			if ( key.includes( 'skel:' ) || key === 'primvars:st1' || key === 'primvars:st2' ) continue;
+
+			if ( fields[ key + ':typeName' ] === 'float2[]' && fields[ key ]?.length > 0 ) {
+
+				return { uvs: fields[ key ], uvIndices: fields[ key + ':indices' ] };
+
+			}
+
+		}
+
+		return { uvs: undefined, uvIndices: undefined };
 
 	}
 

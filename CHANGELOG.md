@@ -17,6 +17,11 @@ For each three.js revision, this file has:
 
 ## Unreleased
 
+- `USDLoader`: a mesh's texture coordinates are the primvar its material reads, the `inputs:varname` of the
+  material's `UsdPrimvarReader_float2` (also through a connection, such as `inputs:frame:stPrimvarName`); else a
+  `texCoord2f` primvar, `st` or `UVMap` as before; else a `float2[]` primvar. A UV set with another name and a plain
+  `float2[]` type (the Smithsonian's USDZ files: `primvars:Texture_uv`) was dropped, so textures sampled one texel.
+
 ## r168
 
 ### Changes over three.js r168
