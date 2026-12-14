@@ -51,6 +51,9 @@ jobs:
       - name: === Unit testing ===
         run: npm run test-unit
 
+      - name: === Unit addons testing ===
+        run: npm run test-unit-addons
+
   circular:
     name: Circular dependencies testing
     runs-on: ubuntu-latest
