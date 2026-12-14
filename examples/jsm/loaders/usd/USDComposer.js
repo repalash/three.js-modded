@@ -2328,22 +2328,27 @@ class USDComposer {
 
 		}
 
-		const uvs = fields[ 'primvars:st' ] || fields[ 'primvars:UVMap' ];
-		const uvIndices = fields[ 'primvars:st:indices' ];
-		if ( uvs ) return { uvs, uvIndices };
+		if ( fields[ 'primvars:st' ] ) return { uvs: fields[ 'primvars:st' ], uvIndices: fields[ 'primvars:st:indices' ] };
+		if ( fields[ 'primvars:UVMap' ] ) return { uvs: fields[ 'primvars:UVMap' ], uvIndices: fields[ 'primvars:UVMap:indices' ] };
 
-		// Else a UV set under another name with a plain float2 type, e.g. primvars:Texture_uv
+		// Else a float2[] primvar (e.g. Texture_uv) sized per point or face-vertex, so the uv matches the vertices
+		const pointCount = fields[ 'points' ] ? fields[ 'points' ].length / 3 : 0;
+		const faceVertexCount = fields[ 'faceVertexIndices' ] ? fields[ 'faceVertexIndices' ].length : 0;
+		const triangulated = fields[ 'faceVertexCounts' ]?.length > 0;
+
 		for ( const key in fields ) {
 
 			if ( ! key.startsWith( 'primvars:' ) ) continue;
 			if ( key.endsWith( ':typeName' ) || key.endsWith( ':elementSize' ) || key.endsWith( ':indices' ) ) continue;
 			if ( key.includes( 'skel:' ) || key === 'primvars:st1' || key === 'primvars:st2' ) continue;
+			if ( fields[ key + ':typeName' ] !== 'float2[]' || ! ( fields[ key ]?.length > 0 ) ) continue;
 
-			if ( fields[ key + ':typeName' ] === 'float2[]' && fields[ key ]?.length > 0 ) {
+			const indices = fields[ key + ':indices' ];
+			const fits = indices && indices.length > 0 ?
+				triangulated && indices.length === faceVertexCount :
+				fields[ key ].length / 2 === pointCount || fields[ key ].length / 2 === faceVertexCount;
 
-				return { uvs: fields[ key ], uvIndices: fields[ key + ':indices' ] };
-
-			}
+			if ( fits ) return { uvs: fields[ key ], uvIndices: indices };
 
 		}
 

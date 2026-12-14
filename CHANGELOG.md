@@ -197,9 +197,9 @@ For each three.js revision, this file has:
 
 ### 0.168.10010
 
-- `USDLoader`: a mesh with no `texCoord2f` primvar, `st` or `UVMap` takes its texture coordinates from a primvar with a
-  plain `float2[]` type (not `st1` or `st2`). Such a UV set (the Smithsonian's USDZ files: `primvars:Texture_uv`) was
-  dropped, so textures sampled one texel. Meshes that had UVs keep the same ones.
+- `USDLoader`: without a `texCoord2f`, `st` or `UVMap` primvar, the UVs come from a `float2[]` primvar sized per point
+  or per face-vertex (e.g. `primvars:Texture_uv` in the Smithsonian's USDZ files, which loaded without UVs).
+- `USDLoader`: `primvars:UVMap` uses its own `:indices`, not `primvars:st:indices`.
 
 ### 0.168.10009
 
