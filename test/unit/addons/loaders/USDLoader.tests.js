@@ -613,6 +613,101 @@ def Xform "root"
 
 			} );
 
+			QUnit.test( 'uv: the authored interpolation decides between sets of equal size', ( assert ) => {
+
+				// four points and four face-vertices, starting at point 1
+				const quad = ( primvars, subsets ) => `#usda 1.0
+def Xform "root"
+{
+	def Mesh "quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [1, 2, 3, 0]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		${primvars}
+		${subsets ? `def GeomSubset "all"
+		{
+			uniform token elementType = "face"
+			uniform token familyName = "materialBind"
+			int[] indices = [0]
+		}` : ''}
+	}
+}
+`;
+				const faceVarying = `texCoord2f[] primvars:st = [(0.1, 0.1), (0.2, 0.2), (0.3, 0.3), (0.4, 0.4)] (
+			interpolation = "faceVarying"
+		)`;
+				const data = new USDAParser().parseData( quad( faceVarying, false ) );
+				assert.strictEqual( data.specsByPath[ '/root/quad.primvars:st' ].fields.interpolation, 'faceVarying', 'USDAParser keeps the interpolation' );
+
+				for ( const subsets of [ false, true ] ) {
+
+					// the corners of the first triangle are face-vertices 0, 1, 2
+					assert.deepEqual( Array.from( uvOf( quad( faceVarying, subsets ) ).array ).slice( 0, 6 ).map( v => Math.round( v * 10 ) / 10 ), [ 0.1, 0.1, 0.2, 0.2, 0.3, 0.3 ], `faceVarying, by face-vertex${subsets ? ', with subsets' : ''}` );
+
+					// two values; one index per point
+					const indexedVertex = `texCoord2f[] primvars:st = [(0.1, 0.1), (0.9, 0.9)] (
+			interpolation = "vertex"
+		)
+		int[] primvars:st:indices = [0, 1, 1, 0]`;
+					// the corners of the first triangle are points 1, 2, 3
+					assert.deepEqual( Array.from( uvOf( quad( indexedVertex, subsets ) ).array ).slice( 0, 6 ).map( v => Math.round( v * 10 ) / 10 ), [ 0.9, 0.9, 0.9, 0.9, 0.1, 0.1 ], `indexed vertex, by point${subsets ? ', with subsets' : ''}` );
+
+				}
+
+			} );
+
+			QUnit.test( 'uv: a primitive\'s textures read its one generated UV set', ( assert ) => {
+
+				const tex = ( name, reader, varname ) => `def Shader "${name}"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @${name}.png@
+			float2 inputs:st.connect = </root/mat/${reader}.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "${reader}"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "${varname}"
+			float2 outputs:result
+		}`;
+				// the normal map (reading st1) comes before the color (reading st)
+				const usda = `#usda 1.0
+def Xform "root"
+{
+	def Cube "box"
+	{
+		rel material:binding = </root/mat>
+	}
+	def Material "mat"
+	{
+		token outputs:surface.connect = </root/mat/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </root/mat/NormalTex.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </root/mat/ColorTex.outputs:rgb>
+			token outputs:surface
+		}
+		${tex( 'NormalTex', 'St1Reader', 'st1' )}
+		${tex( 'ColorTex', 'StReader', 'st' )}
+	}
+}
+`;
+				const composer = new USDComposer();
+				composer._loadTexture = () => new Texture(); // no image is loaded in node
+				let mesh = null;
+				composer.compose( new USDAParser().parseData( usda ), {}, {}, '' ).traverse( ( object ) => {
+
+					if ( object.isMesh ) mesh = object;
+
+				} );
+				assert.ok( mesh.geometry.attributes.uv && ! mesh.geometry.attributes.uv1, 'the box has one UV set' );
+				assert.strictEqual( mesh.material.map.channel, 0, 'the color texture reads it' );
+
+			} );
+
 			QUnit.test( 'uv: a float2[] primvar with no material', ( assert ) => {
 
 				assert.ok( uvOf( scene( { Texture_uv: [ 'float2[]', QUAD ] } ) ), 'has uv' );
