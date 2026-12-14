@@ -754,6 +754,59 @@ def Xform "root"
 
 			} );
 
+			QUnit.test( 'uv: OpenPBR image nodes read the default UV set', ( assert ) => {
+
+				// the PreviewSurface's normal map reads detail; the OpenPBR base color is an arnold:image
+				const material = `token outputs:surface.connect = </root/mat/Surface.outputs:surface>
+		token outputs:arnold:surface.connect = </root/mat/PBR.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </root/mat/NormalTex.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "NormalTex"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @normal.png@
+			float2 inputs:st.connect = </root/mat/DetailReader.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "DetailReader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "detail"
+			float2 outputs:result
+		}
+		def Shader "PBR"
+		{
+			uniform token info:id = "arnold:openpbr_surface"
+			color3f inputs:base_color.connect = </root/mat/Image.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "Image"
+		{
+			uniform token info:id = "arnold:image"
+			asset inputs:filename = @color.png@
+			color3f outputs:rgb
+		}`;
+				const usda = scene( { detail: [ 'float2[]', '[(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)]' ], st: [ 'texCoord2f[]', QUAD ] }, material );
+
+				const composer = new USDComposer();
+				composer._loadTexture = ( filePath ) => Object.assign( new Texture(), { name: filePath } ); // no image is loaded in node
+				let mesh = null;
+				composer.compose( new USDAParser().parseData( usda ), {}, {}, '' ).traverse( ( object ) => {
+
+					if ( object.isMesh ) mesh = object;
+
+				} );
+				const uvs = ( texture ) => Array.from( mesh.geometry.attributes[ texture.channel === 0 ? 'uv' : 'uv' + texture.channel ].array );
+				assert.strictEqual( mesh.material.map.name, 'color.png', 'the map is the Arnold image' );
+				assert.deepEqual( uvs( mesh.material.normalMap ).slice( 0, 2 ), [ 0.5, 0.5 ], 'the normal map\'s channel holds detail' );
+				assert.deepEqual( uvs( mesh.material.map ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'the Arnold image\'s channel holds the default set, st' );
+
+			} );
+
 			QUnit.test( 'uv: a float2[] primvar with no material', ( assert ) => {
 
 				assert.ok( uvOf( scene( { Texture_uv: [ 'float2[]', QUAD ] } ) ), 'has uv' );

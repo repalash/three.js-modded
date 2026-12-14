@@ -44,6 +44,7 @@ import {
 const VARIANT_PATH_REGEX = /^(.+?)\/\{(\w+)=(\w+)\}\/(.+)$/;
 
 // Among a material's UV primvar names: the mesh's default UV set, read by a texture without an `inputs:st` connection
+// and by OpenPBR image nodes (arnold:image, ND_image_*), whose own coordinate inputs are not read
 const DEFAULT_UV_SET = Symbol( 'default UV set' );
 
 // Spec types (must match USDCParser)
@@ -2302,8 +2303,10 @@ class USDComposer {
 			// A texture's coordinates come from `inputs:st`, a transform's from `inputs:in`; other shaders lead on to textures
 			const coordinateInput = infoId === 'UsdUVTexture' ? 'inputs:st' : ( infoId === 'UsdTransform2d' ? 'inputs:in' : null );
 
-			// A texture without coordinates reads the mesh's default UV set, which takes a channel as a name does
-			if ( infoId === 'UsdUVTexture' && ! this.specsByPath[ primPath + '.inputs:st' ]?.fields?.connectionPaths?.length ) {
+			// A texture without coordinates, or an OpenPBR image node, reads the mesh's default UV set, which takes a
+			// channel as a name does
+			const isImageNode = infoId === 'arnold:image' || ( typeof infoId === 'string' && infoId.startsWith( 'ND_image_' ) );
+			if ( isImageNode || ( infoId === 'UsdUVTexture' && ! this.specsByPath[ primPath + '.inputs:st' ]?.fields?.connectionPaths?.length ) ) {
 
 				if ( ! names.includes( DEFAULT_UV_SET ) ) names.push( DEFAULT_UV_SET );
 				return;
@@ -3899,14 +3902,18 @@ class USDComposer {
 
 	}
 
+	// An OpenPBR image node's texture, on the channel of the mesh's default UV set
 	_loadTextureFromPath( filePath ) {
 
 		if ( ! filePath ) return null;
 
-		// Check cache first
-		if ( this.textureCache[ filePath ] ) {
+		const uvChannel = this._getTextureUVChannel( DEFAULT_UV_SET );
+		const cacheKey = uvChannel !== 0 ? filePath + ':c' + uvChannel : filePath;
 
-			return this.textureCache[ filePath ];
+		// Check cache first
+		if ( this.textureCache[ cacheKey ] ) {
+
+			return this.textureCache[ cacheKey ];
 
 		}
 
@@ -3914,7 +3921,8 @@ class USDComposer {
 
 		if ( texture ) {
 
-			this.textureCache[ filePath ] = texture;
+			if ( uvChannel !== 0 ) texture.channel = uvChannel;
+			this.textureCache[ cacheKey ] = texture;
 
 		}
 
