@@ -729,6 +729,8 @@ class USDAParser {
 						}
 					};
 
+					this._setInterpolation( specsByPath[ attrPath ], data[ VALUE_METADATA ]?.[ key ] );
+
 				} else {
 
 					// Parse value based on type
@@ -751,6 +753,8 @@ class USDAParser {
 						};
 
 					}
+
+					this._setInterpolation( specsByPath[ attrPath ], data[ VALUE_METADATA ]?.[ key ] );
 
 				}
 
@@ -868,6 +872,17 @@ class USDAParser {
 
 		// Default: return as string with quotes removed
 		return this._parseString( str );
+
+	}
+
+	// A primvar's `interpolation` metadata, as USDCParser gives it
+	_setInterpolation( attrSpec, metadata ) {
+
+		if ( metadata?.interpolation !== undefined ) {
+
+			attrSpec.fields.interpolation = this._parseString( String( metadata.interpolation ).trim() );
+
+		}
 
 	}
 

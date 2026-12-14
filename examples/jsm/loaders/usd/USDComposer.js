@@ -43,6 +43,10 @@ import {
 // Pre-compiled regex patterns for performance
 const VARIANT_PATH_REGEX = /^(.+?)\/\{(\w+)=(\w+)\}\/(.+)$/;
 
+// Among a material's UV primvar names: the mesh's default UV set, read by a texture without an `inputs:st` connection
+// and by OpenPBR image nodes (arnold:image, ND_image_*), whose own coordinate inputs are not read
+const DEFAULT_UV_SET = Symbol( 'default UV set' );
+
 // Spec types (must match USDCParser)
 const SpecType = {
 	Unknown: 0,
@@ -88,6 +92,8 @@ class USDComposer {
 		this.manager = manager;
 		this.imageLoader = new ImageLoader( manager );
 		this.texturePromises = [];
+		this._materialUVNames = null; // while a material is built: the primvars its textures read, in channel order
+		this._meshUVSources = new WeakMap(); // mesh → how its UV channels were built, shared with referenced layers' composers
 
 	}
 
@@ -897,6 +903,7 @@ class USDComposer {
 		if ( referencedData.specsByPath ) {
 
 			const composer = new USDComposer( this.manager );
+			composer._meshUVSources = this._meshUVSources;
 			composer.imageLoader.setCrossOrigin( this.imageLoader.crossOrigin );
 			composer.imageLoader.setPriority( this.imageLoader.priority );
 			composer.imageLoader.setCache( this.imageLoader.cache );
@@ -1207,6 +1214,12 @@ class USDComposer {
 
 			}
 
+			if ( attrName.startsWith( 'primvars:' ) && attrSpec.fields?.interpolation !== undefined ) {
+
+				attrs[ attrName + ':interpolation' ] = attrSpec.fields.interpolation;
+
+			}
+
 		}
 
 	}
@@ -1281,7 +1294,8 @@ class USDComposer {
 
 		}
 
-		const material = this._buildMaterial( path, spec.fields );
+		// The generated geometry has one UV set, `uv`: the textures keep the default channels (st1 and st2 on 1 and 2)
+		const material = this._buildMaterial( path, spec.fields, null );
 		const mesh = new Mesh( geometry, material );
 		mesh.name = name;
 
@@ -1307,13 +1321,16 @@ class USDComposer {
 		// Collect GeomSubsets for multi-material support
 		const geomSubsets = this._getGeomSubsets( path );
 
-		let geometry, material;
+		let geometry, material, uvNamesBySubset;
 
 		if ( geomSubsets.length > 0 ) {
 
-			geometry = this._buildGeometryWithSubsets( attrs, geomSubsets, hasSkinning );
-
 			const meshMaterialPath = this._getMaterialPath( path, spec.fields );
+
+			// the UV primvars of the material each subset is drawn with (the mesh's own where a subset has none)
+			uvNamesBySubset = geomSubsets.map( subset => this._getMaterialUVPrimvarNames( subset.materialPath || meshMaterialPath ) );
+
+			geometry = this._buildGeometryWithSubsets( attrs, geomSubsets, hasSkinning, uvNamesBySubset );
 
 			material = geomSubsets.map( subset => {
 
@@ -1324,7 +1341,9 @@ class USDComposer {
 
 		} else {
 
-			geometry = this._buildGeometry( path, attrs, hasSkinning );
+			const uvNames = this._getMaterialUVPrimvarNames( this._resolveMeshMaterialPath( path, spec.fields ) );
+			uvNamesBySubset = [ uvNames ];
+			geometry = this._buildGeometry( path, attrs, hasSkinning, uvNames );
 			material = this._buildMaterial( path, spec.fields );
 
 		}
@@ -1428,6 +1447,8 @@ class USDComposer {
 
 		mesh.name = path.split( '/' ).pop();
 		this.applyTransform( mesh, spec.fields, attrs );
+
+		this._meshUVSources.set( mesh, { composer: this, path, hasSkinning, uvNamesBySubset } );
 
 		return mesh;
 
@@ -1734,7 +1755,7 @@ class USDComposer {
 
 	}
 
-	_buildGeometry( path, fields, hasSkinning = false ) {
+	_buildGeometry( path, fields, hasSkinning = false, uvNames = [] ) {
 
 		const geometry = new BufferGeometry();
 
@@ -1816,65 +1837,18 @@ class USDComposer {
 
 		}
 
-		const { uvs, uvIndices } = this._findUVPrimvar( fields );
-		const numFaceVertices = faceVertexIndices ? faceVertexIndices.length : 0;
+		const uvChannels = this._findUVChannels( fields, uvNames );
 
-		if ( uvs && uvs.length > 0 ) {
+		for ( let channel = 0; channel < uvChannels.length; channel ++ ) {
 
-			let uvData = uvs;
+			const { uvs, uvIndices, interpolation } = uvChannels[ channel ];
+			if ( ! uvs || uvs.length === 0 ) continue;
 
-			if ( uvIndices && uvIndices.length > 0 && triPattern ) {
+			const cornerIndices = this._getPrimvarCornerIndices( uvs.length / 2, uvIndices, indices, triPattern, faceVertexCounts, points.length / 3, interpolation );
+			if ( ! cornerIndices ) continue;
 
-				const triangulatedUvIndices = this._applyTriangulationPattern( uvIndices, triPattern );
-				uvData = this._expandAttribute( uvs, triangulatedUvIndices, 2 );
-
-			} else if ( indices && uvs.length / 2 === points.length / 3 ) {
-
-				uvData = this._expandAttribute( uvs, indices, 2 );
-
-			} else if ( triPattern && uvs.length / 2 === numFaceVertices ) {
-
-				// Per-face-vertex UVs (faceVarying, no separate indices)
-				const uvIndicesFromPattern = this._applyTriangulationPattern(
-					Array.from( { length: numFaceVertices }, ( _, i ) => i ),
-					triPattern
-				);
-				uvData = this._expandAttribute( uvs, uvIndicesFromPattern, 2 );
-
-			}
-
-			geometry.setAttribute( 'uv', new BufferAttribute( new Float32Array( uvData ), 2 ) );
-
-		}
-
-		// Second UV set (st1) for lightmaps/AO
-		const { uvs2, uv2Indices } = this._findUV2Primvar( fields );
-
-		if ( uvs2 && uvs2.length > 0 ) {
-
-			let uv2Data = uvs2;
-
-			if ( uv2Indices && uv2Indices.length > 0 && triPattern ) {
-
-				const triangulatedUv2Indices = this._applyTriangulationPattern( uv2Indices, triPattern );
-				uv2Data = this._expandAttribute( uvs2, triangulatedUv2Indices, 2 );
-
-			} else if ( indices && uvs2.length / 2 === points.length / 3 ) {
-
-				uv2Data = this._expandAttribute( uvs2, indices, 2 );
-
-			} else if ( triPattern && uvs2.length / 2 === numFaceVertices ) {
-
-				// Per-face-vertex UV2 (faceVarying, no separate indices)
-				const uv2IndicesFromPattern = this._applyTriangulationPattern(
-					Array.from( { length: numFaceVertices }, ( _, i ) => i ),
-					triPattern
-				);
-				uv2Data = this._expandAttribute( uvs2, uv2IndicesFromPattern, 2 );
-
-			}
-
-			geometry.setAttribute( 'uv1', new BufferAttribute( new Float32Array( uv2Data ), 2 ) );
+			const uvData = this._expandAttribute( uvs, cornerIndices, 2 );
+			geometry.setAttribute( channel === 0 ? 'uv' : 'uv' + channel, new BufferAttribute( new Float32Array( uvData ), 2 ) );
 
 		}
 
@@ -1919,7 +1893,7 @@ class USDComposer {
 
 	}
 
-	_buildGeometryWithSubsets( fields, geomSubsets, hasSkinning = false ) {
+	_buildGeometryWithSubsets( fields, geomSubsets, hasSkinning = false, uvNamesBySubset = [] ) {
 
 		const geometry = new BufferGeometry();
 
@@ -1936,8 +1910,9 @@ class USDComposer {
 		const holeFaces = holeMap.holeFaces;
 		const parentToHoles = holeMap.parentToHoles;
 
-		const { uvs, uvIndices } = this._findUVPrimvar( fields );
-		const { uvs2, uv2Indices } = this._findUV2Primvar( fields );
+		// Each subset's UV sets are the primvars its material reads, so subsets can use different ones
+		const subsetUVs = geomSubsets.map( ( subset, si ) => this._findUVChannels( fields, uvNamesBySubset[ si ] || [] ) );
+		const defaultUVs = this._findUVChannels( fields );
 		const normals = fields[ 'normals' ] || fields[ 'primvars:normals' ];
 		const normalIndicesRaw = fields[ 'normals:indices' ] || fields[ 'primvars:normals:indices' ];
 
@@ -2059,16 +2034,25 @@ class USDComposer {
 		// Triangulate original data using consistent pattern
 		const { indices: origIndices, pattern: triPattern } = this._triangulateIndicesWithPattern( faceVertexIndices, faceVertexCounts, points, holeMap );
 		const numFaceVertices = faceVertexCounts.reduce( ( a, b ) => a + b, 0 );
-		const faceVaryingIdentity = ( uvs && ! uvIndices && uvs.length / 2 === numFaceVertices ) ||
-			( uvs2 && ! uv2Indices && uvs2.length / 2 === numFaceVertices )
-			? this._applyTriangulationPattern( Array.from( { length: numFaceVertices }, ( _, i ) => i ), triPattern )
-			: null;
-		const origUvIndices = uvIndices
-			? this._applyTriangulationPattern( uvIndices, triPattern )
-			: ( uvs && uvs.length / 2 === numFaceVertices ? faceVaryingIdentity : null );
-		const origUv2Indices = uv2Indices
-			? this._applyTriangulationPattern( uv2Indices, triPattern )
-			: ( uvs2 && uvs2.length / 2 === numFaceVertices ? faceVaryingIdentity : null );
+
+		// A UV set's values and, per triangulated corner, their index (null: its size matches no interpolation)
+		const uvSources = new Map();
+		const uvSourceOf = ( { uvs, uvIndices, interpolation } ) => {
+
+			if ( ! uvs || uvs.length === 0 ) return null;
+			if ( uvSources.has( uvs ) ) return uvSources.get( uvs );
+
+			const indices = this._getPrimvarCornerIndices( uvs.length / 2, uvIndices, origIndices, triPattern, faceVertexCounts, points.length / 3, interpolation );
+			const source = indices ? { uvs, indices } : null;
+			uvSources.set( uvs, source );
+			return source;
+
+		};
+
+		// [ channel ][ subset ] and [ channel ]
+		const subsetUVSources = [ 0, 1, 2, 3 ].map( channel => subsetUVs.map( channels => uvSourceOf( channels[ channel ] ) ) );
+		const defaultUVSources = defaultUVs.map( uvSourceOf );
+		const hasUVs = [ 0, 1, 2, 3 ].map( channel => defaultUVSources[ channel ] !== null || subsetUVSources[ channel ].some( source => source !== null ) );
 		const hasIndexedNormals = normals && normalIndicesRaw && normalIndicesRaw.length > 0;
 		const hasFaceVaryingNormals = normals && normals.length / 3 === numFaceVertices;
 		const origNormalIndices = hasIndexedNormals
@@ -2086,8 +2070,7 @@ class USDComposer {
 		// Build reordered vertex data
 		const vertexCount = triangleCount * 3;
 		const positions = new Float32Array( vertexCount * 3 );
-		const uvData = uvs ? new Float32Array( vertexCount * 2 ) : null;
-		const uv1Data = uvs2 ? new Float32Array( vertexCount * 2 ) : null;
+		const uvDatas = hasUVs.map( has => has ? new Float32Array( vertexCount * 2 ) : null );
 		const normalData = ( normals || vertexNormals ) ? new Float32Array( vertexCount * 3 ) : null;
 		const skinSrcIndices = jointIndices ? new Uint16Array( vertexCount * elementSize ) : null;
 		const skinSrcWeights = jointWeights ? new Float32Array( vertexCount * elementSize ) : null;
@@ -2095,6 +2078,7 @@ class USDComposer {
 		for ( let i = 0; i < sortedTriangles.length; i ++ ) {
 
 			const origTri = sortedTriangles[ i ].original;
+			const subsetIndex = sortedTriangles[ i ].subset;
 
 			for ( let v = 0; v < 3; v ++ ) {
 
@@ -2106,37 +2090,17 @@ class USDComposer {
 				positions[ newIdx * 3 + 1 ] = points[ pointIdx * 3 + 1 ];
 				positions[ newIdx * 3 + 2 ] = points[ pointIdx * 3 + 2 ];
 
-				if ( uvData && uvs ) {
+				for ( let channel = 0; channel < 4; channel ++ ) {
 
-					if ( origUvIndices ) {
+					const uvData = uvDatas[ channel ];
+					if ( ! uvData ) continue;
 
-						const uvIdx = origUvIndices[ origIdx ];
-						uvData[ newIdx * 2 ] = uvs[ uvIdx * 2 ];
-						uvData[ newIdx * 2 + 1 ] = uvs[ uvIdx * 2 + 1 ];
+					const uvSource = ( subsetIndex >= 0 ? subsetUVSources[ channel ][ subsetIndex ] : null ) || defaultUVSources[ channel ];
+					if ( ! uvSource ) continue;
 
-					} else if ( uvs.length / 2 === points.length / 3 ) {
-
-						uvData[ newIdx * 2 ] = uvs[ pointIdx * 2 ];
-						uvData[ newIdx * 2 + 1 ] = uvs[ pointIdx * 2 + 1 ];
-
-					}
-
-				}
-
-				if ( uv1Data && uvs2 ) {
-
-					if ( origUv2Indices ) {
-
-						const uv2Idx = origUv2Indices[ origIdx ];
-						uv1Data[ newIdx * 2 ] = uvs2[ uv2Idx * 2 ];
-						uv1Data[ newIdx * 2 + 1 ] = uvs2[ uv2Idx * 2 + 1 ];
-
-					} else if ( uvs2.length / 2 === points.length / 3 ) {
-
-						uv1Data[ newIdx * 2 ] = uvs2[ pointIdx * 2 ];
-						uv1Data[ newIdx * 2 + 1 ] = uvs2[ pointIdx * 2 + 1 ];
-
-					}
+					const uvIdx = uvSource.indices[ origIdx ];
+					uvData[ newIdx * 2 ] = uvSource.uvs[ uvIdx * 2 ];
+					uvData[ newIdx * 2 + 1 ] = uvSource.uvs[ uvIdx * 2 + 1 ];
 
 				}
 
@@ -2182,17 +2146,11 @@ class USDComposer {
 
 		geometry.setAttribute( 'position', new BufferAttribute( positions, 3 ) );
 
-		if ( uvData ) {
+		uvDatas.forEach( ( uvData, channel ) => {
 
-			geometry.setAttribute( 'uv', new BufferAttribute( uvData, 2 ) );
+			if ( uvData ) geometry.setAttribute( channel === 0 ? 'uv' : 'uv' + channel, new BufferAttribute( uvData, 2 ) );
 
-		}
-
-		if ( uv1Data ) {
-
-			geometry.setAttribute( 'uv1', new BufferAttribute( uv1Data, 2 ) );
-
-		}
+		} );
 
 		geometry.setAttribute( 'normal', new BufferAttribute( normalData, 3 ) );
 
@@ -2308,37 +2266,219 @@ class USDComposer {
 
 	}
 
-	_findUVPrimvar( fields ) {
+	/**
+	 * The names of the primvars the material at `materialPath` reads texture coordinates from: the
+	 * `inputs:varname` of the UsdPrimvarReader_float2 shaders connected to a texture's `inputs:st`, directly or
+	 * through a UsdTransform2d's `inputs:in`, following the material's connections in the order they are reached.
+	 * The value can itself come through a connection, e.g. to the material's `inputs:frame:stPrimvarName`. A reader
+	 * that nothing uses, or one feeding another input (a transform's translation), is not a UV set.
+	 */
+	_getMaterialUVPrimvarNames( materialPath ) {
 
-		for ( const key in fields ) {
+		const names = [];
+		if ( ! materialPath ) return names;
 
-			if ( ! key.startsWith( 'primvars:' ) ) continue;
-			if ( key.endsWith( ':typeName' ) || key.endsWith( ':elementSize' ) || key.endsWith( ':indices' ) ) continue;
-			if ( key.includes( 'skel:' ) ) continue;
+		const visited = new Set();
 
-			const typeName = fields[ key + ':typeName' ];
-			if ( typeName && typeName.includes( 'texCoord' ) ) {
+		// `coordinates`: reached through a texture's `inputs:st` or a transform's `inputs:in`
+		const visit = ( primPath, depth, coordinates ) => {
 
-				return {
-					uvs: fields[ key ],
-					uvIndices: fields[ key + ':indices' ]
-				};
+			const key = primPath + ( coordinates ? ':st' : '' );
+			if ( depth > 32 || visited.has( key ) ) return;
+			visited.add( key );
+
+			// with the active variants' overrides, as the textures read them
+			const attrs = this._getAttributes( primPath );
+			const infoId = attrs[ 'info:id' ] || this.specsByPath[ primPath ]?.fields?.[ 'info:id' ];
+
+			if ( infoId === 'UsdPrimvarReader_float2' ) {
+
+				if ( ! coordinates ) return;
+				const varname = attrs[ 'inputs:varname' ];
+				if ( typeof varname === 'string' && varname && ! names.includes( varname ) ) names.push( varname );
+				return;
 
 			}
 
-		}
+			// A texture's coordinates come from `inputs:st`, a transform's from `inputs:in`; other shaders lead on to textures
+			const coordinateInput = infoId === 'UsdUVTexture' ? 'inputs:st' : ( infoId === 'UsdTransform2d' ? 'inputs:in' : null );
 
-		const uvs = fields[ 'primvars:st' ] || fields[ 'primvars:UVMap' ];
-		const uvIndices = fields[ 'primvars:st:indices' ];
-		return { uvs, uvIndices };
+			// A texture without coordinates, or an OpenPBR image node, reads the mesh's default UV set, which takes a
+			// channel as a name does
+			const isImageNode = infoId === 'arnold:image' || ( typeof infoId === 'string' && infoId.startsWith( 'ND_image_' ) );
+			if ( isImageNode || ( infoId === 'UsdUVTexture' && ! this.specsByPath[ primPath + '.inputs:st' ]?.fields?.connectionPaths?.length ) ) {
+
+				if ( ! names.includes( DEFAULT_UV_SET ) ) names.push( DEFAULT_UV_SET );
+				return;
+
+			}
+
+			const attrMap = this.attributesByPrimPath.get( primPath );
+			if ( ! attrMap ) return;
+
+			for ( const [ attrName, attrSpec ] of attrMap ) {
+
+				if ( ! attrName.startsWith( 'inputs:' ) && ! attrName.startsWith( 'outputs:' ) ) continue;
+				if ( coordinateInput && attrName !== coordinateInput ) continue;
+
+				for ( const connection of attrSpec.fields?.connectionPaths || [] ) {
+
+					visit( String( connection ).replace( /<|>/g, '' ).split( '.' )[ 0 ], depth + 1, coordinateInput !== null );
+
+				}
+
+			}
+
+		};
+
+		visit( String( materialPath ).replace( /<|>/g, '' ), 0, false );
+		return names;
 
 	}
 
-	_findUV2Primvar( fields ) {
+	/**
+	 * The mesh's UV set: the primvar the material reads (`uvNames`, from {@link USDComposer#_getMaterialUVPrimvarNames}),
+	 * else a primvar typed as texture coordinates (texCoord2f), else `st` or `UVMap`, else any `float2` primvar.
+	 * `st1` and `st2` are the second and third sets (see {@link USDComposer#_findUVChannels}).
+	 */
+	_findUVPrimvar( fields, uvNames = [] ) {
 
-		const uvs2 = fields[ 'primvars:st1' ];
-		const uv2Indices = fields[ 'primvars:st1:indices' ];
-		return { uvs2, uv2Indices };
+		if ( uvNames.length > 0 && uvNames[ 0 ] !== DEFAULT_UV_SET ) {
+
+			const set = this._getUVSet( fields, uvNames[ 0 ] );
+			if ( set.uvs && set.uvs.length > 0 ) return set;
+
+		}
+
+		const isPrimvar = ( key ) => key.startsWith( 'primvars:' ) && ! key.includes( 'skel:' ) &&
+			! /:(typeName|elementSize|indices|interpolation)$/.test( key );
+
+		for ( const key in fields ) {
+
+			if ( ! isPrimvar( key ) ) continue;
+
+			const typeName = fields[ key + ':typeName' ];
+			if ( typeName && typeName.includes( 'texCoord' ) ) return this._getUVSet( fields, key.slice( 9 ) );
+
+		}
+
+		if ( fields[ 'primvars:st' ] ) return this._getUVSet( fields, 'st' );
+		if ( fields[ 'primvars:UVMap' ] ) return this._getUVSet( fields, 'UVMap' );
+
+		// A UV set under another name with a plain float2 type, e.g. one a material reads by a name not found above
+		for ( const key in fields ) {
+
+			if ( ! isPrimvar( key ) || key === 'primvars:st1' || key === 'primvars:st2' ) continue;
+
+			if ( fields[ key + ':typeName' ] === 'float2[]' && fields[ key ]?.length > 0 ) return this._getUVSet( fields, key.slice( 9 ) );
+
+		}
+
+		return { uvs: undefined, uvIndices: undefined, interpolation: undefined };
+
+	}
+
+	// The values, indices and interpolation of the primvar `name`
+	_getUVSet( fields, name ) {
+
+		const key = 'primvars:' + name;
+		return { uvs: fields[ key ], uvIndices: fields[ key + ':indices' ], interpolation: fields[ key + ':interpolation' ] };
+
+	}
+
+	/**
+	 * The UV sets of a mesh, one per texture channel (`uv`, `uv1`, `uv2`, `uv3`): channel k is the k-th primvar
+	 * the material's textures read (`uvNames`, see {@link USDComposer#_getMaterialUVPrimvarNames}), as each texture's
+	 * `channel` is. Channel 0 falls back to {@link USDComposer#_findUVPrimvar}, channel 1 to `st1`.
+	 */
+	_findUVChannels( fields, uvNames = [] ) {
+
+		const channels = [ this._findUVPrimvar( fields, uvNames ) ];
+
+		for ( let k = 1; k < 4; k ++ ) {
+
+			const name = uvNames[ k ] || ( k === 1 && uvNames.length < 2 ? 'st1' : null );
+
+			if ( name === DEFAULT_UV_SET ) channels.push( this._findUVPrimvar( fields ) );
+			else channels.push( name ? this._getUVSet( fields, name ) : { uvs: undefined, uvIndices: undefined, interpolation: undefined } );
+
+		}
+
+		return channels;
+
+	}
+
+	/**
+	 * For each emitted corner, the index of its value in a primvar of `count` values (with `valueIndices`, one
+	 * index per element). The element is the corner's point (vertex, varying), face-vertex (faceVarying), face
+	 * (uniform), or the one value (constant), by the authored `interpolation`. Without it, or when the number of
+	 * elements does not fit it, it comes from that number: indexed sets first per face-vertex, others per point.
+	 * Null when the number fits no interpolation.
+	 *
+	 * `pointIndices` are the corners' points (the triangulated faceVertexIndices), `triPattern` the face-vertex
+	 * each corner comes from (null when the faces are not triangulated here).
+	 */
+	_getPrimvarCornerIndices( count, valueIndices, pointIndices, triPattern, faceVertexCounts, pointCount, interpolation ) {
+
+		const faceVertex = ( i ) => triPattern ? triPattern[ i ] : i;
+		const cornerCount = triPattern ? triPattern.length : ( pointIndices ? pointIndices.length : pointCount );
+		const corners = ( indexOf ) => Array.from( { length: cornerCount }, ( _, i ) => indexOf( i ) );
+
+		const hasFaces = faceVertexCounts && faceVertexCounts.length > 0;
+		const faceVertexCount = hasFaces ? faceVertexCounts.reduce( ( a, b ) => a + b, 0 ) : cornerCount;
+		const sizes = { vertex: pointCount, varying: pointCount, faceVarying: faceVertexCount, uniform: hasFaces ? faceVertexCounts.length : cornerCount / 3, constant: 1 };
+
+		const hasIndices = valueIndices && valueIndices.length > 0;
+		const elementCount = hasIndices ? valueIndices.length : count;
+
+		let kind = interpolation;
+		if ( sizes[ kind ] !== elementCount ) {
+
+			const order = hasIndices ? [ 'faceVarying', 'vertex', 'uniform', 'constant' ] : [ 'vertex', 'faceVarying', 'uniform', 'constant' ];
+			kind = order.find( k => sizes[ k ] === elementCount );
+
+		}
+
+		let elements;
+
+		if ( kind === 'vertex' || kind === 'varying' ) {
+
+			elements = pointIndices || corners( i => i );
+
+		} else if ( kind === 'faceVarying' ) {
+
+			elements = corners( faceVertex );
+
+		} else if ( kind === 'uniform' ) {
+
+			const faceOf = new Int32Array( faceVertexCount );
+			if ( hasFaces ) {
+
+				for ( let face = 0, offset = 0; face < faceVertexCounts.length; offset += faceVertexCounts[ face ++ ] ) {
+
+					faceOf.fill( face, offset, offset + faceVertexCounts[ face ] );
+
+				}
+
+			} else {
+
+				for ( let i = 0; i < faceVertexCount; i ++ ) faceOf[ i ] = Math.floor( i / 3 );
+
+			}
+
+			elements = corners( i => faceOf[ faceVertex( i ) ] );
+
+		} else if ( kind === 'constant' ) {
+
+			elements = corners( () => 0 );
+
+		} else {
+
+			return null;
+
+		}
+
+		return hasIndices ? Array.from( elements, e => valueIndices[ e ] ) : elements;
 
 	}
 
@@ -2869,9 +3009,27 @@ class USDComposer {
 
 	}
 
-	_buildMaterial( meshPath, fields ) {
+	_buildMaterial( meshPath, fields, uvNames ) {
 
 		const material = new MeshPhysicalMaterial();
+		const materialPath = this._resolveMeshMaterialPath( meshPath, fields );
+
+		if ( materialPath ) {
+
+			this._applyMaterial( material, materialPath, uvNames );
+
+		}
+
+		return material;
+
+	}
+
+	/**
+	 * The material a mesh without GeomSubsets is drawn with: its binding, a variant's binding, a binding below it,
+	 * else the first material under the root's Looks or Materials. {@link USDComposer#_buildMaterial} and the mesh's
+	 * UV channels both use it, so they agree.
+	 */
+	_resolveMeshMaterialPath( meshPath, fields ) {
 
 		let materialPath = null;
 		const materialBinding = fields[ 'material:binding' ];
@@ -2945,13 +3103,7 @@ class USDComposer {
 
 		}
 
-		if ( materialPath ) {
-
-			this._applyMaterial( material, materialPath );
-
-		}
-
-		return material;
+		return materialPath;
 
 	}
 
@@ -2981,10 +3133,53 @@ class USDComposer {
 		// Clean the material path
 		materialPath = String( materialPath ).replace( /^<|>$/g, '' );
 
+		// The referenced layer built the geometry's UV channels for its own material: they follow this one's. A mesh
+		// whose UV sets are not known (a primitive's generated `uv`) keeps the default channels.
+		const uvNames = this._meshUVSources.has( mesh ) ? this._getMaterialUVPrimvarNames( materialPath ) : null;
+
 		// Build and apply the material
 		const material = new MeshPhysicalMaterial();
-		this._applyMaterial( material, materialPath );
+		this._applyMaterial( material, materialPath, uvNames );
 		mesh.material = material;
+
+		if ( uvNames ) this._setMeshUVChannels( mesh, uvNames );
+
+	}
+
+	/**
+	 * Gives a mesh built by this or a referenced layer's composer the UV channels of a material bound to it later:
+	 * channel k holds the k-th primvar in `uvNames` (see {@link USDComposer#_getMaterialUVPrimvarNames}). The geometry
+	 * is rebuilt, by the composer that built it, only when its channels hold other primvars.
+	 */
+	_setMeshUVChannels( mesh, uvNames ) {
+
+		const source = this._meshUVSources.get( mesh );
+		if ( ! source ) return;
+
+		const { composer, path, hasSkinning } = source;
+		const attrs = composer._getAttributes( path );
+		const channels = composer._findUVChannels( attrs, uvNames );
+		const same = source.uvNamesBySubset.every( names => composer._findUVChannels( attrs, names ).every( ( { uvs, uvIndices }, k ) =>
+			uvs === channels[ k ].uvs && uvIndices === channels[ k ].uvIndices ) );
+		if ( same ) return;
+
+		const geomSubsets = composer._getGeomSubsets( path );
+		const uvNamesBySubset = geomSubsets.length > 0 ? geomSubsets.map( () => uvNames ) : [ uvNames ];
+		const geometry = geomSubsets.length > 0 ?
+			composer._buildGeometryWithSubsets( attrs, geomSubsets, hasSkinning, uvNamesBySubset ) :
+			composer._buildGeometry( path, attrs, hasSkinning, uvNames );
+
+		// the same vertices in the same order: only the UV attributes change
+		for ( const name of [ 'uv', 'uv1', 'uv2', 'uv3' ] ) {
+
+			const attribute = geometry.getAttribute( name );
+			if ( attribute ) mesh.geometry.setAttribute( name, attribute );
+			else mesh.geometry.deleteAttribute( name );
+
+		}
+
+		geometry.dispose();
+		source.uvNamesBySubset = uvNamesBySubset;
 
 	}
 
@@ -3012,13 +3207,37 @@ class USDComposer {
 
 	}
 
-	_applyMaterial( material, materialPath ) {
+	/**
+	 * Builds the material at `materialPath` into `material`. Each texture's UV channel is its primvar's place in
+	 * `uvNames`, by default the primvars this material's textures read, as the geometry's UV channels are; with
+	 * `null`, st1 and st2 are channels 1 and 2 and others 0 (see {@link USDComposer#_getTextureUVChannel}).
+	 */
+	_applyMaterial( material, materialPath, uvNames = this._getMaterialUVPrimvarNames( materialPath ) ) {
 
 		const materialSpec = this.specsByPath[ materialPath ];
 		if ( ! materialSpec ) return;
 
 		const shaderPaths = this.shadersByMaterialPath.get( materialPath );
 		if ( ! shaderPaths ) return;
+
+		// Each texture's UV channel comes from `uvNames`, also for texture shaders outside the material's prim
+		// (see _getTextureUVChannel)
+		const previousUVNames = this._materialUVNames;
+		this._materialUVNames = uvNames;
+
+		try {
+
+			this._applyMaterialShaders( material, shaderPaths );
+
+		} finally {
+
+			this._materialUVNames = previousUVNames;
+
+		}
+
+	}
+
+	_applyMaterialShaders( material, shaderPaths ) {
 
 		for ( const path of shaderPaths ) {
 
@@ -3683,14 +3902,18 @@ class USDComposer {
 
 	}
 
+	// An OpenPBR image node's texture, on the channel of the mesh's default UV set
 	_loadTextureFromPath( filePath ) {
 
 		if ( ! filePath ) return null;
 
-		// Check cache first
-		if ( this.textureCache[ filePath ] ) {
+		const uvChannel = this._getTextureUVChannel( DEFAULT_UV_SET );
+		const cacheKey = uvChannel !== 0 ? filePath + ':c' + uvChannel : filePath;
 
-			return this.textureCache[ filePath ];
+		// Check cache first
+		if ( this.textureCache[ cacheKey ] ) {
+
+			return this.textureCache[ cacheKey ];
 
 		}
 
@@ -3698,11 +3921,36 @@ class USDComposer {
 
 		if ( texture ) {
 
-			this.textureCache[ filePath ] = texture;
+			if ( uvChannel !== 0 ) texture.channel = uvChannel;
+			this.textureCache[ cacheKey ] = texture;
 
 		}
 
 		return texture;
+
+	}
+
+	/**
+	 * The UV channel of a texture that reads the primvar `varname`: its place among the primvars the material being
+	 * built reads (`uvNames`, {@link USDComposer#_getMaterialUVPrimvarNames}), which is the geometry's attribute for that
+	 * channel (`uv`, `uv1`, ...). Outside a material, `st1` and `st2` are channels 1 and 2. A texture without
+	 * coordinates reads the default UV set (`DEFAULT_UV_SET`).
+	 */
+	_getTextureUVChannel( varname, uvNames = this._materialUVNames ) {
+
+		if ( varname === DEFAULT_UV_SET ) {
+
+			const channel = uvNames ? uvNames.indexOf( DEFAULT_UV_SET ) : - 1;
+			return channel >= 0 && channel < 4 ? channel : 0;
+
+		}
+
+		if ( typeof varname !== 'string' || ! varname ) return 0;
+
+		const channel = uvNames ? uvNames.indexOf( varname ) : - 1;
+		if ( channel >= 0 && channel < 4 ) return channel;
+
+		return varname === 'st1' ? 1 : ( varname === 'st2' ? 2 : 0 );
 
 	}
 
@@ -3724,9 +3972,11 @@ class USDComposer {
 
 		// Check for UsdTransform2d connection via inputs:st and trace to PrimvarReader
 		let transformAttrs = null;
-		let uvChannel = 0; // Default to first UV set
 		const stAttrPath = shaderPath + '.inputs:st';
 		const stAttrSpec = this.specsByPath[ stAttrPath ];
+
+		// Without coordinates, the mesh's default UV set; else channel 0 unless a PrimvarReader names a set
+		let uvChannel = stAttrSpec?.fields?.connectionPaths?.length > 0 ? 0 : this._getTextureUVChannel( DEFAULT_UV_SET );
 
 		if ( stAttrSpec?.fields?.connectionPaths?.length > 0 ) {
 
@@ -3739,33 +3989,29 @@ class USDComposer {
 				const stAttrs = this._getAttributes( stPath );
 				const stInfoId = stAttrs[ 'info:id' ] || stSpec.fields[ 'info:id' ];
 
-				if ( stInfoId === 'UsdTransform2d' ) {
+				// The texture takes the transform next to it
+				if ( stInfoId === 'UsdTransform2d' ) transformAttrs = stAttrs;
 
-					transformAttrs = stAttrs;
+				// Follow the coordinates through transforms (`inputs:in`) to the PrimvarReader, as
+				// _getMaterialUVPrimvarNames does, to find the UV set
+				let coordAttrs = stAttrs;
+				let coordInfoId = stInfoId;
+				let coordPath = stPath;
 
-					// Trace to PrimvarReader to find UV set
-					const inAttrPath = stPath + '.inputs:in';
-					const inAttrSpec = this.specsByPath[ inAttrPath ];
+				for ( let depth = 0; coordInfoId === 'UsdTransform2d' && depth < 32; depth ++ ) {
 
-					if ( inAttrSpec?.fields?.connectionPaths?.length > 0 ) {
+					const inConnPath = this.specsByPath[ coordPath + '.inputs:in' ]?.fields?.connectionPaths?.[ 0 ];
+					if ( ! inConnPath ) break;
 
-						const inConnPath = inAttrSpec.fields.connectionPaths[ 0 ];
-						const primvarPath = inConnPath.replace( /<|>/g, '' ).split( '.' )[ 0 ];
-						const primvarAttrs = this._getAttributes( primvarPath );
+					coordPath = String( inConnPath ).replace( /<|>/g, '' ).split( '.' )[ 0 ];
+					coordAttrs = this._getAttributes( coordPath );
+					coordInfoId = coordAttrs[ 'info:id' ] || this.specsByPath[ coordPath ]?.fields?.[ 'info:id' ];
 
-						// Check varname to determine UV channel
-						const varname = primvarAttrs[ 'inputs:varname' ];
-						if ( varname === 'st1' ) uvChannel = 1;
-						else if ( varname === 'st2' ) uvChannel = 2;
+				}
 
-					}
+				if ( coordInfoId === 'UsdPrimvarReader_float2' ) {
 
-				} else if ( stInfoId === 'UsdPrimvarReader_float2' ) {
-
-					// Direct connection to PrimvarReader
-					const varname = stAttrs[ 'inputs:varname' ];
-					if ( varname === 'st1' ) uvChannel = 1;
-					else if ( varname === 'st2' ) uvChannel = 2;
+					uvChannel = this._getTextureUVChannel( coordAttrs[ 'inputs:varname' ] );
 
 				}
 
@@ -3779,6 +4025,7 @@ class USDComposer {
 
 		// Create cache key that includes scale/bias if present
 		let cacheKey = filePath;
+		if ( uvChannel !== 0 ) cacheKey += ':c' + uvChannel;
 		if ( scale ) cacheKey += ':s' + scale.join( ',' );
 		if ( bias ) cacheKey += ':b' + bias.join( ',' );
 
