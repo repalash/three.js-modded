@@ -88,6 +88,7 @@ class USDComposer {
 		this.manager = manager;
 		this.imageLoader = new ImageLoader( manager );
 		this.texturePromises = [];
+		this._materialUVNames = null; // while a material is built: the primvars its textures read, in channel order
 
 	}
 
@@ -2398,9 +2399,9 @@ class USDComposer {
 	}
 
 	/**
-	 * The UV sets of a mesh, one per texture channel (\`uv\`, \`uv1\`, \`uv2\`, \`uv3\`): channel k is the k-th primvar
-	 * the material's textures read (\`uvNames\`, see {@link USDComposer#_getMaterialUVPrimvarNames}), as each texture's
-	 * \`channel\` is. Channel 0 falls back to {@link USDComposer#_findUVPrimvar}, channel 1 to \`st1\`.
+	 * The UV sets of a mesh, one per texture channel (`uv`, `uv1`, `uv2`, `uv3`): channel k is the k-th primvar
+	 * the material's textures read (`uvNames`, see {@link USDComposer#_getMaterialUVPrimvarNames}), as each texture's
+	 * `channel` is. Channel 0 falls back to {@link USDComposer#_findUVPrimvar}, channel 1 to `st1`.
 	 */
 	_findUVChannels( fields, uvNames = [] ) {
 
@@ -3130,6 +3131,25 @@ class USDComposer {
 		const shaderPaths = this.shadersByMaterialPath.get( materialPath );
 		if ( ! shaderPaths ) return;
 
+		// The UV channel of each texture is its place among the primvars this material's textures read, also for
+		// texture shaders outside the material's prim (see _getTextureUVChannel)
+		const previousUVNames = this._materialUVNames;
+		this._materialUVNames = this._getMaterialUVPrimvarNames( materialPath );
+
+		try {
+
+			this._applyMaterialShaders( material, shaderPaths );
+
+		} finally {
+
+			this._materialUVNames = previousUVNames;
+
+		}
+
+	}
+
+	_applyMaterialShaders( material, shaderPaths ) {
+
 		for ( const path of shaderPaths ) {
 
 			const spec = this.specsByPath[ path ];
@@ -3817,27 +3837,16 @@ class USDComposer {
 	}
 
 	/**
-	 * The UV channel of the texture at \`shaderPath\` that reads the primvar \`varname\`: its place among the primvars its
-	 * material's textures read ({@link USDComposer#_getMaterialUVPrimvarNames}), which is the geometry's attribute for
-	 * that channel (\`uv\`, \`uv1\`, ...). Without a material, \`st1\` and \`st2\` are channels 1 and 2.
+	 * The UV channel of a texture that reads the primvar `varname`: its place among the primvars the material being
+	 * built reads (`uvNames`, {@link USDComposer#_getMaterialUVPrimvarNames}), which is the geometry's attribute for that
+	 * channel (`uv`, `uv1`, ...). Outside a material, `st1` and `st2` are channels 1 and 2.
 	 */
-	_getTextureUVChannel( shaderPath, varname ) {
+	_getTextureUVChannel( varname, uvNames = this._materialUVNames ) {
 
 		if ( typeof varname !== 'string' || ! varname ) return 0;
 
-		// the Material prim the shader belongs to
-		const parts = String( shaderPath ).split( '/' );
-
-		for ( let i = parts.length - 1; i > 0; i -- ) {
-
-			const path = parts.slice( 0, i ).join( '/' );
-			if ( this.specsByPath[ path ]?.fields?.typeName !== 'Material' ) continue;
-
-			const channel = this._getMaterialUVPrimvarNames( path ).indexOf( varname );
-			if ( channel >= 0 && channel < 4 ) return channel;
-			break;
-
-		}
+		const channel = uvNames ? uvNames.indexOf( varname ) : - 1;
+		if ( channel >= 0 && channel < 4 ) return channel;
 
 		return varname === 'st1' ? 1 : ( varname === 'st2' ? 2 : 0 );
 
@@ -3890,14 +3899,14 @@ class USDComposer {
 						const primvarPath = inConnPath.replace( /<|>/g, '' ).split( '.' )[ 0 ];
 						const primvarAttrs = this._getAttributes( primvarPath );
 
-						uvChannel = this._getTextureUVChannel( shaderPath, primvarAttrs[ 'inputs:varname' ] );
+						uvChannel = this._getTextureUVChannel( primvarAttrs[ 'inputs:varname' ] );
 
 					}
 
 				} else if ( stInfoId === 'UsdPrimvarReader_float2' ) {
 
 					// Direct connection to PrimvarReader
-					uvChannel = this._getTextureUVChannel( shaderPath, stAttrs[ 'inputs:varname' ] );
+					uvChannel = this._getTextureUVChannel( stAttrs[ 'inputs:varname' ] );
 
 				}
 

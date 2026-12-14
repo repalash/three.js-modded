@@ -265,8 +265,8 @@ def Xform "root"
 
 				const composer = new USDComposer();
 				composer.compose( new USDAParser().parseData( usda ), {}, {}, '' );
-				assert.strictEqual( composer._getTextureUVChannel( '/root/mat/NormalTex', 'detail' ), 0, 'the normal map on channel 0' );
-				assert.strictEqual( composer._getTextureUVChannel( '/root/mat/ColorTex', 'st' ), 1, 'the color texture on channel 1' );
+				assert.strictEqual( composer._getTextureUVChannel( 'detail', composer._getMaterialUVPrimvarNames( '/root/mat' ) ), 0, 'the normal map on channel 0' );
+				assert.strictEqual( composer._getTextureUVChannel( 'st', composer._getMaterialUVPrimvarNames( '/root/mat' ) ), 1, 'the color texture on channel 1' );
 
 			} );
 
@@ -326,11 +326,54 @@ def Xform "root"
 				} );
 				const composer = new USDComposer();
 				composer.compose( new USDAParser().parseData( usda ), {}, {}, '' );
-				const normalChannel = composer._getTextureUVChannel( '/root/Looks/mat/NormalTex', 'st1' );
-				const colorChannel = composer._getTextureUVChannel( '/root/Looks/mat/ColorTex', 'st' );
+				const normalChannel = composer._getTextureUVChannel( 'st1', composer._getMaterialUVPrimvarNames( '/root/Looks/mat' ) );
+				const colorChannel = composer._getTextureUVChannel( 'st', composer._getMaterialUVPrimvarNames( '/root/Looks/mat' ) );
 				const attribute = ( channel ) => geometry.attributes[ channel === 0 ? 'uv' : 'uv' + channel ];
 				assert.deepEqual( Array.from( attribute( normalChannel ).array ).slice( 0, 2 ), [ 0.5, 0.5 ], 'the normal map\'s channel holds st1' );
 				assert.deepEqual( Array.from( attribute( colorChannel ).array ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'the color texture\'s channel holds st' );
+
+			} );
+
+			QUnit.test( 'uv: channels of texture shaders outside the material', ( assert ) => {
+
+				const tex = ( name, reader, varname ) => `def Shader "${name}"
+		{
+			uniform token info:id = "UsdUVTexture"
+			float2 inputs:st.connect = </root/shaders/${reader}.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "${reader}"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "${varname}"
+			float2 outputs:result
+		}`;
+				const usda = `#usda 1.0
+def Xform "root"
+{
+	def Scope "shaders"
+	{
+		${tex( 'NormalTex', 'DetailReader', 'detail' )}
+		${tex( 'ColorTex', 'StReader', 'st' )}
+	}
+	def Material "mat"
+	{
+		token outputs:surface.connect = </root/mat/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </root/shaders/NormalTex.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </root/shaders/ColorTex.outputs:rgb>
+			token outputs:surface
+		}
+	}
+}
+`;
+				const composer = new USDComposer();
+				composer.compose( new USDAParser().parseData( usda ), {}, {}, '' );
+				const names = composer._getMaterialUVPrimvarNames( '/root/mat' );
+				assert.deepEqual( names, [ 'detail', 'st' ], 'the material reaches the textures outside it' );
+				assert.strictEqual( composer._getTextureUVChannel( 'st', names ), 1, 'the color texture on the channel of st' );
 
 			} );
 
