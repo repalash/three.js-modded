@@ -4,13 +4,17 @@ const Cache = {
 
 	files: {},
 
-	add: function ( key, file ) {
+	// three-modded: with a `type` (the response type of FileLoader, 'blob' for the downloads of ImageLoader and
+	// ImageBitmapLoader), the file is kept under `<type>:<key>`, apart from the untyped entry of the key (a decoded image)
+	// and from the other types, and `get` returns a Promise.
+
+	add: function ( key, file, type ) {
 
 		if ( this.enabled === false ) return;
 
 		// console.log( 'THREE.Cache', 'Adding key:', key );
 
-		this.files[ key ] = file;
+		this.files[ typedKey( key, type ) ] = file;
 
 	},
 
@@ -20,13 +24,15 @@ const Cache = {
 
 		// console.log( 'THREE.Cache', 'Checking key:', key );
 
-		return type ? Promise.resolve( this.files[ key ] ) : this.files[ key ];
+		const file = this.files[ typedKey( key, type ) ];
+
+		return type ? Promise.resolve( file ) : file;
 
 	},
 
-	remove: function ( key ) {
+	remove: function ( key, type ) {
 
-		delete this.files[ key ];
+		delete this.files[ typedKey( key, type ) ];
 
 	},
 
@@ -38,5 +44,10 @@ const Cache = {
 
 };
 
+function typedKey( key, type ) {
+
+	return type ? `${ type }:${ key }` : key;
+
+}
 
 export { Cache };

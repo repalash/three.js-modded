@@ -34,6 +34,58 @@ export default QUnit.module( 'Loaders', () => {
 
 		} );
 
+		// Node.js has no ProgressEvent, which FileLoader dispatches while it downloads
+		function withProgressEvent( run ) {
+
+			if ( typeof ProgressEvent !== 'undefined' ) return run();
+
+			globalThis.ProgressEvent = class ProgressEvent {
+
+				constructor( type, init ) {
+
+					Object.assign( this, { type }, init );
+
+				}
+
+			};
+
+			return Promise.resolve().then( run ).finally( () => delete globalThis.ProgressEvent );
+
+		}
+
+		QUnit.test( 'load: requests for the same url with other response types are not merged', ( assert ) => withProgressEvent( async () => {
+
+			const url = 'data:text/plain,file-loader-response-types';
+
+			const loadAs = ( responseType ) => new Promise( ( resolve, reject ) => {
+
+				new FileLoader().setResponseType( responseType ).load( url, resolve, undefined, reject );
+
+			} );
+
+			const [ text, buffer ] = await Promise.all( [ loadAs( 'text' ), loadAs( 'arraybuffer' ) ] );
+
+			assert.strictEqual( text, 'file-loader-response-types', 'The text request gets text.' );
+			assert.ok( buffer instanceof ArrayBuffer, 'The arraybuffer request gets an ArrayBuffer.' );
+
+		} ) );
+
+		QUnit.test( 'load: the response type is the one set when load() is called', ( assert ) => withProgressEvent( async () => {
+
+			const loader = new FileLoader().setResponseType( 'arraybuffer' );
+
+			const loaded = new Promise( ( resolve, reject ) => {
+
+				loader.load( 'data:text/plain,file-loader-response-type-at-call', resolve, undefined, reject );
+
+			} );
+
+			loader.setResponseType( 'text' );
+
+			assert.ok( ( await loaded ) instanceof ArrayBuffer, 'The request keeps the response type of the call.' );
+
+		} ) );
+
 		QUnit.todo( 'setResponseType', ( assert ) => {
 
 			assert.ok( false, 'everything\'s gonna be alright' );
