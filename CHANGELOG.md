@@ -90,7 +90,9 @@ From three.js r178–r182, the changes most likely to need a change in an app (t
 
 ### 0.182.10001-rc.2
 
-The `ImageLoader` fixes for failed downloads and for a second load of an image that is still loading (above).
+- The `ImageLoader` fixes for failed downloads and for a second load of an image that is still loading (above).
+- The `USDLoader` UV fixes of 0.168.10010, from `master` (#29, #31): UVs from a `float2[]` primvar when there is no
+  `texCoord2f`, `st` or `UVMap` one, and `primvars:UVMap` with its own `:indices`.
 
 ### 0.182.10001-rc.1
 
@@ -326,6 +328,12 @@ The first release candidate of the r177 merge, under the npm dist-tag `three-r17
 - `RenderPass.render( ..., depthRenderBuffer )` renders with an external depth buffer, and does nothing without a scene
   or camera. `ShaderPass.useExistingRenderTarget`, and `ShaderPass` works without a read or write buffer.
 - `SVGRenderer` lights with the direction from a directional light to its target.
+
+### 0.168.10010
+
+- `USDLoader`: without a `texCoord2f`, `st` or `UVMap` primvar, the UVs come from a `float2[]` primvar sized per point
+  or per face-vertex (e.g. `primvars:Texture_uv` in the Smithsonian's USDZ files, which loaded without UVs).
+- `USDLoader`: `primvars:UVMap` uses its own `:indices`, not `primvars:st:indices`.
 
 ### 0.168.10009
 
