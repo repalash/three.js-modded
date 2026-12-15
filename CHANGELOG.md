@@ -21,6 +21,10 @@ For each three.js revision, this file has:
   that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
   With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
   a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
+- `Object3D.proxiedSubtree`: an object whose whole subtree is drawn by proxies (every mesh in it has `drawnBy`, and no
+  light or camera is in it) is not walked for the render lists or the shadow maps, unless
+  `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
+  draws. Not copied or saved.
 
 ## r168
 
@@ -31,6 +35,10 @@ For each three.js revision, this file has:
   that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
   With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
   a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
+- `Object3D.proxiedSubtree`: an object whose whole subtree is drawn by proxies (every mesh in it has `drawnBy`, and no
+  light or camera is in it) is not walked for the render lists or the shadow maps, unless
+  `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
+  draws. Not copied or saved.
 - Parts of `render()` can be switched off in `renderer.userData`: `backgroundRender`, `shadowMapRender`, `sceneRender`,
   `opaqueRender` and `transparentRender` (`false` skips that part).
 - Transmission:

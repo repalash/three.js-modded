@@ -236,22 +236,25 @@ export default QUnit.module( 'Core', () => {
 		} );
 
 		// three-modded
-		QUnit.test( 'drawnBy, isDrawProxy', ( assert ) => {
+		QUnit.test( 'drawnBy, isDrawProxy, proxiedSubtree', ( assert ) => {
 
 			const a = new Object3D();
 			assert.strictEqual( a.drawnBy, null, 'drawnBy is null by default' );
 			assert.strictEqual( a.isDrawProxy, false, 'isDrawProxy is false by default' );
+			assert.strictEqual( a.proxiedSubtree, false, 'proxiedSubtree is false by default' );
 
 			const proxy = new Object3D();
 			proxy.isDrawProxy = true;
 			a.drawnBy = proxy;
 
+			a.proxiedSubtree = true;
 			const b = new Object3D().copy( a );
 			assert.strictEqual( b.drawnBy, null, 'copy() does not copy drawnBy' );
+			assert.strictEqual( b.proxiedSubtree, false, 'copy() does not copy proxiedSubtree' );
 			assert.strictEqual( proxy.clone().isDrawProxy, false, 'clone() does not copy isDrawProxy' );
 
 			const json = a.toJSON().object;
-			assert.notOk( 'drawnBy' in json || 'isDrawProxy' in json, 'toJSON() does not save them' );
+			assert.notOk( 'drawnBy' in json || 'isDrawProxy' in json || 'proxiedSubtree' in json, 'toJSON() does not save them' );
 
 		} );
 

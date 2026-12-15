@@ -126,6 +126,11 @@ class Object3D extends EventDispatcher {
 		// is true.
 		this.isDrawProxy = false;
 
+		// three-modded: this object and everything under it is drawn by proxies (every mesh in it has drawnBy, and it has
+		// no light, camera or other object the renderer needs to see). The renderer does not walk this subtree for its
+		// render lists or shadow maps, unless renderer.userData.drawProxiedObjects is true. Not copied, not saved.
+		this.proxiedSubtree = false;
+
 		this.userData = {};
 
 	}

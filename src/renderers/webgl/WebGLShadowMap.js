@@ -332,6 +332,9 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		if ( object.visible === false ) return;
 
+		// three-modded: a subtree that proxies draw whole is not walked (Object3D.proxiedSubtree)
+		if ( object.proxiedSubtree === true && renderer.userData.drawProxiedObjects !== true ) return;
+
 		const visible = object.layers.test( camera.layers );
 
 		// three-modded: an object drawn by a proxy casts its shadow through the proxy (see Object3D.drawnBy)

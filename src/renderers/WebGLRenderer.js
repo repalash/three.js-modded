@@ -1365,6 +1365,9 @@ class WebGLRenderer {
 
 			if ( object.visible === false ) return;
 
+			// three-modded: a subtree that proxies draw whole is not walked (Object3D.proxiedSubtree)
+			if ( object.proxiedSubtree === true && _this.userData.drawProxiedObjects !== true ) return;
+
 			const visible = object.layers.test( camera.layers );
 			const skipDraw = visible && isDrawSkipped( object );
 
