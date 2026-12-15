@@ -25,6 +25,11 @@ For each three.js revision, this file has:
   light or camera is in it) is not walked for the render lists or the shadow maps, unless
   `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
   draws. Not copied or saved.
+- `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
+  not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or its own
+  `matrixWorldNeedsUpdate` is set; `add()` sets `matrixWorldNeedsUpdate`. After moving something in it, call
+  `updateMatrixWorld()` on that object, or set `matrixWorldNeedsUpdate` on the static object. A world of 200,000
+  placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and saved.
 
 ## r168
 
@@ -114,6 +119,11 @@ For each three.js revision, this file has:
 - Render targets apply changed texture parameters (for example `generateMipmaps`) when `texture.needsUpdate` is set.
 
 **Core**
+- `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
+  not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or its own
+  `matrixWorldNeedsUpdate` is set; `add()` sets `matrixWorldNeedsUpdate`. After moving something in it, call
+  `updateMatrixWorld()` on that object, or set `matrixWorldNeedsUpdate` on the static object. A world of 200,000
+  placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and saved.
 - `Object3D` dispatches `beforeRender` and `afterRender` events from `onBeforeRender()` and `onAfterRender()`.
 - `Object3D.copy()` keeps textures and objects in `userData` by reference, in place of a JSON copy that fails on them.
 - `AnimationClip.userData`, kept in `clone()` and `toJSON()`.

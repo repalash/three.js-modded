@@ -258,6 +258,77 @@ export default QUnit.module( 'Core', () => {
 
 		} );
 
+		// three-modded
+		QUnit.test( 'matrixWorldStatic', ( assert ) => {
+
+			const scene = new Object3D();
+			const parent = new Object3D();
+			const root = new Object3D();
+			const child = new Object3D();
+			root.matrixWorldStatic = true;
+			root.position.set( 1, 0, 0 );
+			child.position.set( 0, 2, 0 );
+			scene.add( parent );
+			parent.add( root );
+			root.add( child );
+			assert.strictEqual( new Object3D().matrixWorldStatic, false, 'false by default' );
+
+			scene.updateMatrixWorld();
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 1, 2, 0 ], 'computed once after add()' );
+
+			// moved without a mark: not walked
+			root.position.x = 5;
+			child.position.y = 7;
+			let walked = 0;
+			const childUpdate = child.updateMatrixWorld;
+			child.updateMatrixWorld = function ( force ) {
+
+				walked ++;
+				return childUpdate.call( this, force );
+
+			};
+
+			scene.updateMatrixWorld();
+			scene.updateMatrixWorld( true );
+			assert.strictEqual( walked, 0, 'the subtree is not walked, forced or not, while the parent stays' );
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 1, 2, 0 ], 'world matrices kept' );
+
+			// marked: the whole subtree
+			root.matrixWorldNeedsUpdate = true;
+			scene.updateMatrixWorld();
+			assert.strictEqual( walked, 1, 'walked once when marked' );
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 5, 7, 0 ], 'marked: updated' );
+			scene.updateMatrixWorld();
+			assert.strictEqual( walked, 1, 'and not again' );
+
+			// the parent moves: the subtree follows
+			parent.position.z = 3;
+			scene.updateMatrixWorld();
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 5, 7, 3 ], 'follows its parent' );
+			scene.updateMatrixWorld();
+			assert.strictEqual( walked, 2, 'walked once for the move' );
+
+			// an object in it updated by itself
+			child.position.y = 9;
+			child.updateMatrixWorld();
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 5, 9, 3 ], 'updateMatrixWorld() on an object in it' );
+
+			// a new parent: computed again
+			const other = new Object3D();
+			other.position.set( 0, 0, 10 );
+			scene.add( other );
+			scene.updateMatrixWorld();
+			other.add( root );
+			scene.updateMatrixWorld();
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 5, 9, 10 ], 'reparented: computed' );
+
+			const copy = root.clone();
+			assert.strictEqual( copy.matrixWorldStatic, true, 'copied' );
+			assert.strictEqual( root.toJSON().object.matrixWorldStatic, true, 'saved' );
+			assert.notOk( 'matrixWorldStatic' in new Object3D().toJSON().object, 'not saved when false' );
+
+		} );
+
 		// STATIC
 		QUnit.test( 'DEFAULT_UP', ( assert ) => {
 

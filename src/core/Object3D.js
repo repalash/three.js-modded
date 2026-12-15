@@ -105,6 +105,13 @@ class Object3D extends EventDispatcher {
 		this.matrixWorldAutoUpdate = Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE; // checked by the renderer
 		this.matrixWorldNeedsUpdate = false;
 
+		// three-modded: the transforms in this subtree do not change by themselves. updateMatrixWorld() does not walk it
+		// (no updateMatrix(), no world matrices) unless the parent's world matrix is not the one it was last computed
+		// from, or its own matrixWorldNeedsUpdate is set (add() sets it). After moving something in it, call
+		// updateMatrixWorld() on that object, or set matrixWorldNeedsUpdate on this one (the whole subtree).
+		// Copied and saved.
+		this.matrixWorldStatic = false;
+
 		this.layers = new Layers();
 		this.visible = true;
 
@@ -360,6 +367,9 @@ class Object3D extends EventDispatcher {
 			object.parent = this;
 			this.children.push( object );
 
+			// three-modded: a new parent: the world matrix is computed in the next updateMatrixWorld (matrixWorldStatic)
+			object.matrixWorldNeedsUpdate = true;
+
 			object.dispatchEvent( _addedEvent );
 
 			_childaddedEvent.child = object;
@@ -608,6 +618,23 @@ class Object3D extends EventDispatcher {
 
 	updateMatrixWorld( force ) {
 
+		// three-modded: a static subtree is walked only when it was marked, or its parent's world matrix changed (force
+		// alone does not say: every object with matrixAutoUpdate passes it on, every frame)
+		if ( this.matrixWorldStatic === true ) {
+
+			if ( this.matrixWorldNeedsUpdate !== true && ( this.parent === null || ( this._staticParentMatrixWorld !== undefined && this._staticParentMatrixWorld.equals( this.parent.matrixWorld ) ) ) ) return;
+
+			if ( this.parent !== null ) {
+
+				if ( this._staticParentMatrixWorld === undefined ) this._staticParentMatrixWorld = new Matrix4();
+				this._staticParentMatrixWorld.copy( this.parent.matrixWorld );
+
+			}
+
+			force = true;
+
+		}
+
 		if ( this.matrixAutoUpdate ) this.updateMatrix();
 
 		if ( this.matrixWorldNeedsUpdate || force ) {
@@ -743,6 +770,7 @@ class Object3D extends EventDispatcher {
 		object.up = this.up.toArray();
 
 		if ( this.matrixAutoUpdate === false ) object.matrixAutoUpdate = false;
+		if ( this.matrixWorldStatic === true ) object.matrixWorldStatic = true; // three-modded
 
 		// object specific properties
 
@@ -1010,6 +1038,7 @@ class Object3D extends EventDispatcher {
 
 		this.matrixWorldAutoUpdate = source.matrixWorldAutoUpdate;
 		this.matrixWorldNeedsUpdate = source.matrixWorldNeedsUpdate;
+		this.matrixWorldStatic = source.matrixWorldStatic; // three-modded
 
 		this.layers.mask = source.layers.mask;
 		this.visible = source.visible;
