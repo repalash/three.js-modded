@@ -114,7 +114,7 @@ class ImageLoader extends Loader {
 
 			}, onProgress, ( event )=>{
 
-				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
+				// a failed download is handled as a failed decode: onError, then the manager's itemError and itemEnd
 				onImageError.call( image, event );
 
 			} );
