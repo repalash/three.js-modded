@@ -38832,9 +38832,7 @@ const Cache = {
 
 	files: {},
 
-	// three-modded: with a `type` (the response type of FileLoader, 'blob' for the downloads of ImageLoader and
-	// ImageBitmapLoader), the file is kept under `<type>:<key>`, apart from the untyped entry of the key (a decoded image)
-	// and from the other types, and `get` returns a Promise.
+	// three-modded: a typed file is kept under `<type>:<key>`
 
 	add: function ( key, file, type ) {
 
@@ -39139,12 +39137,11 @@ class FileLoader extends Loader {
 
 		url = this.manager.resolveURL( url );
 
-		// record states before the asynchronous cache lookup ( avoid data race )
+		// record states ( avoid data race )
 		const mimeType = this.mimeType;
 		const responseType = this.responseType;
 		const useCache = this.useCache;
 
-		// requests for the same url are merged only when they ask for the same data
 		const key = `${ responseType }:${ mimeType }:${ url }`;
 
 		( useCache ?
@@ -39707,7 +39704,6 @@ class ImageLoader extends Loader {
 
 			}, onProgress, ( event )=>{
 
-				// a failed download is handled as a failed decode: onError, then the manager's itemError and itemEnd
 				onImageError.call( image, event );
 
 			} );

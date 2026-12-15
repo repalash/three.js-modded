@@ -4,9 +4,7 @@ const Cache = {
 
 	files: {},
 
-	// three-modded: with a `type` (the response type of FileLoader, 'blob' for the downloads of ImageLoader and
-	// ImageBitmapLoader), the file is kept under `<type>:<key>`, apart from the untyped entry of the key (a decoded image)
-	// and from the other types, and `get` returns a Promise.
+	// three-modded: a typed file is kept under `<type>:<key>`
 
 	add: function ( key, file, type ) {
 

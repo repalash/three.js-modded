@@ -34,7 +34,7 @@ export default QUnit.module( 'Loaders', () => {
 
 		} );
 
-		// Node.js has no ProgressEvent, which FileLoader dispatches while it downloads
+		// Node.js has no ProgressEvent
 		function withProgressEvent( run ) {
 
 			if ( typeof ProgressEvent !== 'undefined' ) return run();

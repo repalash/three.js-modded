@@ -35,12 +35,11 @@ class FileLoader extends Loader {
 
 		url = this.manager.resolveURL( url );
 
-		// record states before the asynchronous cache lookup ( avoid data race )
+		// record states ( avoid data race )
 		const mimeType = this.mimeType;
 		const responseType = this.responseType;
 		const useCache = this.useCache;
 
-		// requests for the same url are merged only when they ask for the same data
 		const key = `${ responseType }:${ mimeType }:${ url }`;
 
 		( useCache ?
