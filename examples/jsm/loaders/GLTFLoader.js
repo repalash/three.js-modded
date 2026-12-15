@@ -437,7 +437,7 @@ class GLTFLoader extends Loader {
 	 * @param {onErrorCallback} onError - Executed when errors occur.
 	 * @param {string} [url] - The URL of the asset, passed through by `load()` (for use by subclasses).
 	 */
-	parse( data, path, onLoad, onError, url ) {
+	parse( data, path, onLoad, onError, url ) { // eslint-disable-line no-unused-vars
 
 		let json;
 		const extensions = {};
