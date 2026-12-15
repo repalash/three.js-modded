@@ -79,10 +79,13 @@ From three.js r169–r172, the changes most likely to need a change in an app (a
   - **Breaking** The MMD modules are removed.
   - More TSL renames, and `PostProcessingUtils` is `RendererUtils`.
 
-### Unreleased
+### 0.172.10001-rc.3
 
 - The `ImageLoader` fix for failed downloads (above), from `master` (#26).
 - `TextureSource`, the name of `Source` from three.js r186, from `master` (#24).
+- The `USDLoader` UV fixes of 0.168.10010, from `master` (#29, #31): UVs from a `float2[]` primvar when there is no
+  `texCoord2f`, `st` or `UVMap` one, and `primvars:UVMap` with its own `:indices`.
+- The addon unit tests run in CI (#32).
 
 ### 0.172.10001-rc.2
 
@@ -271,6 +274,12 @@ The first release candidate of the r172 merge (#8), under the npm dist-tag `thre
 - `RenderPass.render( ..., depthRenderBuffer )` renders with an external depth buffer, and does nothing without a scene
   or camera. `ShaderPass.useExistingRenderTarget`, and `ShaderPass` works without a read or write buffer.
 - `SVGRenderer` lights with the direction from a directional light to its target.
+
+### 0.168.10010
+
+- `USDLoader`: without a `texCoord2f`, `st` or `UVMap` primvar, the UVs come from a `float2[]` primvar sized per point
+  or per face-vertex (e.g. `primvars:Texture_uv` in the Smithsonian's USDZ files, which loaded without UVs).
+- `USDLoader`: `primvars:UVMap` uses its own `:indices`, not `primvars:st:indices`.
 
 ### 0.168.10009
 
