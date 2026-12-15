@@ -17,11 +17,20 @@ For each three.js revision, this file has:
 
 ## Unreleased
 
+- `Object3D.drawnBy` and `Object3D.isDrawProxy`: an object whose `drawnBy` is set (to the batch or instanced mesh
+  that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
+  With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
+  a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
+
 ## r168
 
 ### Changes over three.js r168
 
 **WebGLRenderer**
+- `Object3D.drawnBy` and `Object3D.isDrawProxy`: an object whose `drawnBy` is set (to the batch or instanced mesh
+  that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
+  With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
+  a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
 - Parts of `render()` can be switched off in `renderer.userData`: `backgroundRender`, `shadowMapRender`, `sceneRender`,
   `opaqueRender` and `transparentRender` (`false` skips that part).
 - Transmission:

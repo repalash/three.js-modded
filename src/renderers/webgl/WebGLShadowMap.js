@@ -334,7 +334,11 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		const visible = object.layers.test( camera.layers );
 
-		if ( visible && ( object.isMesh || object.isLine || object.isPoints ) ) {
+		// three-modded: an object drawn by a proxy casts its shadow through the proxy (see Object3D.drawnBy)
+		const proxied = renderer.userData.drawProxiedObjects === true;
+		const skipDraw = object.drawnBy ? ! proxied : object.isDrawProxy === true && proxied;
+
+		if ( visible && ! skipDraw && ( object.isMesh || object.isLine || object.isPoints ) ) {
 
 			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) ) {
 

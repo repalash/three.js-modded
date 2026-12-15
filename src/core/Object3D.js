@@ -116,6 +116,16 @@ class Object3D extends EventDispatcher {
 
 		this.animations = [];
 
+		// three-modded: another object (a batch or an instanced mesh that holds this one) draws this object. The
+		// renderer leaves it out of its render lists and shadow maps, but not its children; with
+		// renderer.userData.drawProxiedObjects it draws it, and leaves out the objects marked isDrawProxy. Not copied
+		// by copy() or clone(), not saved by toJSON().
+		this.drawnBy = null;
+
+		// three-modded: this object draws other objects (see drawnBy): left out when renderer.userData.drawProxiedObjects
+		// is true.
+		this.isDrawProxy = false;
+
 		this.userData = {};
 
 	}

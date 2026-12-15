@@ -1352,11 +1352,21 @@ class WebGLRenderer {
 
 		};
 
+		// three-modded: an object drawn by a proxy (object.drawnBy) is left out, or with userData.drawProxiedObjects the
+		// proxy (object.isDrawProxy) is left out and the object drawn
+		function isDrawSkipped( object ) {
+
+			if ( object.drawnBy ) return _this.userData.drawProxiedObjects !== true;
+			return object.isDrawProxy === true && _this.userData.drawProxiedObjects === true;
+
+		}
+
 		function projectObject( object, camera, groupOrder, sortObjects ) {
 
 			if ( object.visible === false ) return;
 
 			const visible = object.layers.test( camera.layers );
+			const skipDraw = visible && isDrawSkipped( object );
 
 			if ( visible ) {
 
@@ -1380,7 +1390,7 @@ class WebGLRenderer {
 
 				} else if ( object.isSprite ) {
 
-					if ( ! object.frustumCulled || _frustum.intersectsSprite( object ) ) {
+					if ( ! skipDraw && ( ! object.frustumCulled || _frustum.intersectsSprite( object ) ) ) {
 
 						if ( sortObjects ) {
 
@@ -1402,7 +1412,7 @@ class WebGLRenderer {
 
 				} else if ( object.isMesh || object.isLine || object.isPoints ) {
 
-					if ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) {
+					if ( ! skipDraw && ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) ) {
 
 						const geometry = objects.update( object );
 						const material = object.material;
