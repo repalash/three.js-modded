@@ -1033,6 +1033,7 @@ class ObjectLoader extends Loader {
 			object.matrix.fromArray( data.matrix );
 
 			if ( data.matrixAutoUpdate !== undefined ) object.matrixAutoUpdate = data.matrixAutoUpdate;
+			if ( data.matrixWorldStatic !== undefined ) object.matrixWorldStatic = data.matrixWorldStatic; // three-modded
 			if ( object.matrixAutoUpdate ) object.matrix.decompose( object.position, object.quaternion, object.scale );
 
 		} else {
