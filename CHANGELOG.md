@@ -22,6 +22,8 @@ For each three.js revision, this file has:
   They all used the url before, so with `Cache.enabled` and no asynchronous cache behind `Cache`, a second load of an
   image that was still loading could get its blob, `ImageLoader` threw on a url cached as text or an `ArrayBuffer`, and
   `FileLoader` could return the data of another response type.
+  **Breaking** `Cache.get( url )` without a type no longer returns the response of a `FileLoader`: pass its type
+  (`await Cache.get( url, 'text' )`). three.js r183 also moved it, to `file:<url>`.
 - `FileLoader`: requests for the same url are merged only when they have the same `responseType` and `mimeType` (a text
   request and the blob request of `ImageLoader` for one url both got the first response). `load()` uses the
   `responseType`, `mimeType` and `useCache` of the loader when it is called; it read them after the asynchronous cache
