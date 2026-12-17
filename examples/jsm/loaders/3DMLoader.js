@@ -1567,7 +1567,8 @@ function Rhino3dmWorker() {
 
 				// TODO: precalculate resulting vertices and faces and warn on excessive results
 				_geometry.subdivide( 3 );
-				mesh = rhino.Mesh.createFromSubDControlNet( _geometry );
+				// 8.0.1 and 9.x take ( subd ), 8.4 to 8.35 take ( subd, includeTextureCoordinates ) and some of them refuse one argument
+				mesh = rhino.Mesh.createFromSubDControlNet.length > 1 ? rhino.Mesh.createFromSubDControlNet( _geometry, false ) : rhino.Mesh.createFromSubDControlNet( _geometry );
 				if ( mesh ) {
 
 					geometry = toJSON( mesh );
@@ -1638,6 +1639,8 @@ function Rhino3dmWorker() {
 			objectType = objectType.constructor.name;
 			objectType = objectType.substring( 11, objectType.length );
 
+			_geometry.delete(); _attributes.delete(); // 9.x: the wrappers hold wasm memory until deleted
+
 			return { geometry, attributes, objectType };
 
 		} else {
@@ -1650,11 +1653,13 @@ function Rhino3dmWorker() {
 
 			} );
 
+			_geometry.delete(); _attributes.delete();
+
 		}
 
 	}
 
-		const SKIP = new Set( [ 'isClosed', 'isOriented', 'isSolid', 'isManifold', 'isValid', 'isValidWithLog' ] ); // whole-mesh topology checks: ~1 s on a 1M-vertex mesh, never read
+	const SKIP = new Set( [ 'isClosed', 'isOriented', 'isSolid', 'isManifold', 'isValid', 'isValidWithLog' ] ); // whole-mesh topology checks: ~1 s on a 1M-vertex mesh, never read
 
 	function extractProperties( object, depth = 0 ) {
 
