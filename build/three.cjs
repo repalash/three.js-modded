@@ -7349,6 +7349,21 @@ class Object3D extends EventDispatcher {
 
 		this.animations = [];
 
+		// three-modded: another object (a batch or an instanced mesh that holds this one) draws this object. The
+		// renderer leaves it out of its render lists and shadow maps, but not its children; with
+		// renderer.userData.drawProxiedObjects it draws it, and leaves out the objects marked isDrawProxy. Not copied
+		// by copy() or clone(), not saved by toJSON().
+		this.drawnBy = null;
+
+		// three-modded: this object draws other objects (see drawnBy): left out when renderer.userData.drawProxiedObjects
+		// is true.
+		this.isDrawProxy = false;
+
+		// three-modded: this object and everything under it is drawn by proxies (every mesh in it has drawnBy, and it has
+		// no light, camera or other object the renderer needs to see). The renderer does not walk this subtree for its
+		// render lists or shadow maps, unless renderer.userData.drawProxiedObjects is true. Not copied, not saved.
+		this.proxiedSubtree = false;
+
 		this.userData = {};
 
 	}
@@ -22757,9 +22772,16 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		if ( object.visible === false ) return;
 
+		// three-modded: a subtree that proxies draw whole is not walked (Object3D.proxiedSubtree)
+		if ( object.proxiedSubtree === true && renderer.userData.drawProxiedObjects !== true ) return;
+
 		const visible = object.layers.test( camera.layers );
 
-		if ( visible && ( object.isMesh || object.isLine || object.isPoints ) ) {
+		// three-modded: an object drawn by a proxy casts its shadow through the proxy (see Object3D.drawnBy)
+		const proxied = renderer.userData.drawProxiedObjects === true;
+		const skipDraw = object.drawnBy ? ! proxied : object.isDrawProxy === true && proxied;
+
+		if ( visible && ! skipDraw && ( object.isMesh || object.isLine || object.isPoints ) ) {
 
 			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) ) {
 
@@ -30258,11 +30280,24 @@ class WebGLRenderer {
 
 		};
 
+		// three-modded: an object drawn by a proxy (object.drawnBy) is left out, or with userData.drawProxiedObjects the
+		// proxy (object.isDrawProxy) is left out and the object drawn
+		function isDrawSkipped( object ) {
+
+			if ( object.drawnBy ) return _this.userData.drawProxiedObjects !== true;
+			return object.isDrawProxy === true && _this.userData.drawProxiedObjects === true;
+
+		}
+
 		function projectObject( object, camera, groupOrder, sortObjects ) {
 
 			if ( object.visible === false ) return;
 
+			// three-modded: a subtree that proxies draw whole is not walked (Object3D.proxiedSubtree)
+			if ( object.proxiedSubtree === true && _this.userData.drawProxiedObjects !== true ) return;
+
 			const visible = object.layers.test( camera.layers );
+			const skipDraw = visible && isDrawSkipped( object );
 
 			if ( visible ) {
 
@@ -30286,7 +30321,7 @@ class WebGLRenderer {
 
 				} else if ( object.isSprite ) {
 
-					if ( ! object.frustumCulled || _frustum.intersectsSprite( object ) ) {
+					if ( ! skipDraw && ( ! object.frustumCulled || _frustum.intersectsSprite( object ) ) ) {
 
 						if ( sortObjects ) {
 
@@ -30308,7 +30343,7 @@ class WebGLRenderer {
 
 				} else if ( object.isMesh || object.isLine || object.isPoints ) {
 
-					if ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) {
+					if ( ! skipDraw && ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) ) {
 
 						const geometry = objects.update( object );
 						const material = object.material;
