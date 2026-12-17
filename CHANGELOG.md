@@ -17,15 +17,6 @@ For each three.js revision, this file has:
 
 ## Unreleased
 
-- `Object3D.drawnBy` and `Object3D.isDrawProxy`: an object whose `drawnBy` is set (to the batch or instanced mesh
-  that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
-  With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
-  a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
-- `Object3D.proxiedSubtree`: an object whose whole subtree is drawn by proxies (every mesh in it has `drawnBy`, and no
-  light or camera is in it) is not walked for the render lists or the shadow maps, unless
-  `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
-  draws. Not copied or saved.
-
 ## r168
 
 ### Changes over three.js r168
@@ -202,6 +193,9 @@ For each three.js revision, this file has:
     layer visibility and attributes. With several objects it stays a group, with a warning.
   - It keeps `userData.strings` and the geometry names, clears `warnings` after each load, and turns off mipmaps for
     its TextDot textures.
+  - It loads SubD objects with rhino3dm 8.0.1, and its worker runs with rhino3dm 8.x and 9.x.
+  - **Breaking** Its worker skips the mesh checks `isClosed`, `isOriented`, `isSolid`, `isManifold`, `isValid` and
+    `isValidWithLog`.
 - `DRACOLoader`, `KTX2Loader` and `Rhino3dmLoader` keep their worker code as a string, so it still works after the
   app is minified (`KTX2Loader.BasisWorker` is a string).
 - **Breaking** `KTX2Loader._createTexture()` is `createTexture()`.
@@ -211,6 +205,30 @@ For each three.js revision, this file has:
 - `RenderPass.render( ..., depthRenderBuffer )` renders with an external depth buffer, and does nothing without a scene
   or camera. `ShaderPass.useExistingRenderTarget`, and `ShaderPass` works without a read or write buffer.
 - `SVGRenderer` lights with the direction from a directional light to its target.
+
+### 0.168.10011
+
+- `Rhino3dmLoader` (3DM): SubD objects load with rhino3dm 8.0.1. `Mesh.createFromSubDControlNet()` gets a second
+  argument only from the builds that take one (8.4 to 8.35); 8.0.1 takes one and failed the whole file with "called
+  with 2 arguments".
+- `Rhino3dmLoader` (3DM): the worker runs with rhino3dm 8.x and 9.x (`setLibraryPath()` to either). 9.x made the
+  table and getter functions into properties and returns `{X,Y,Z}`, `{T0,T1}`, `{M00..M33}` and `{R,G,B,A}` values;
+  the worker reads both forms and gives the main thread the 8.x shapes: every field the loader reads is the same.
+  Some fields it does not read differ on 9.x (in `userData.settings`, `material.pbr` and an instance's `xform`). It uses
+  `Mesh.toThreejsBuffers()` when there is one (8.32 and later) in place of the deprecated `toThreejsJSON()`, so
+  the index is a `Uint32Array` there. On 9.x it deletes each object's geometry after use: without that the worker's
+  memory grew by about 15 MB per 3 MB file.
+- **Breaking** `Rhino3dmLoader` (3DM): the worker no longer reads `isClosed`, `isOriented`, `isSolid`, `isManifold`, `isValid` and
+  `isValidWithLog` into `userData.attributes.geometry`. The loader does not use them, and each walks the whole mesh: about 1 s on a
+  1M-vertex mesh.
+- `Object3D.drawnBy` and `Object3D.isDrawProxy`: an object whose `drawnBy` is set (to the batch or instanced mesh
+  that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
+  With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
+  a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
+- `Object3D.proxiedSubtree`: an object whose whole subtree is drawn by proxies (every mesh in it has `drawnBy`, and no
+  light or camera is in it) is not walked for the render lists or the shadow maps, unless
+  `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
+  draws. Not copied or saved.
 
 ### 0.168.10010
 
