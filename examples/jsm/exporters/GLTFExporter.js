@@ -2732,9 +2732,9 @@ class GLTFWriter {
 
 		containerDef.children = containerChildren;
 
-		await this._invokeAllAsync( function ( ext ) {
+		await this._invokeAllAsync( async function ( ext ) {
 
-			ext.writeNode && ext.writeNode( object, containerDef );
+			ext.writeNode && await ext.writeNode( object, containerDef ); // three-modded: plugins may return a promise
 
 		} );
 
