@@ -42582,7 +42582,7 @@ const backgroundIntensity = /*@__PURE__*/ uniform( 1 ).setGroup( renderGroup ).o
  */
 const backgroundRotation = /*@__PURE__*/ uniform( new Matrix4() ).setGroup( renderGroup ).onRenderUpdate( ( { scene } ) => {
 
-	const background = scene.background;
+	const background = scene.background === 'environment' ? scene.environment : scene.background; // three-modded: background = 'environment'
 
 	if ( ( background !== null && background.isTexture && background.mapping !== UVMapping ) || ( scene.backgroundNode && scene.backgroundNode.isNode ) ) {
 
@@ -52078,11 +52078,21 @@ class Background extends DataMap {
 	update( scene, renderList, renderContext ) {
 
 		const renderer = this.renderer;
-		const background = this.nodes.getBackgroundNode( scene ) || scene.background;
+		const sceneBackground = scene.background === 'environment' ? scene.environment : scene.background; // three-modded: background = 'environment', as WebGLBackground
+		const background = this.nodes.getBackgroundNode( scene ) || sceneBackground;
 
 		let forceClear = false;
 
-		if ( background === null ) {
+		if ( background === null && scene.backgroundColor ) {
+
+			// three-modded: with no background, scene.backgroundColor fills it, as WebGLBackground
+
+			scene.backgroundColor.getRGB( _clearColor );
+			_clearColor.a = 1;
+
+			forceClear = true;
+
+		} else if ( background === null ) {
 
 			// no background settings, use clear color configuration from the renderer
 
@@ -59625,7 +59635,7 @@ class NodeManager extends DataMap {
 	updateBackground( scene ) {
 
 		const sceneData = this.get( scene );
-		const background = scene.background;
+		const background = scene.background === 'environment' ? scene.environment : scene.background; // three-modded: background = 'environment', as WebGLBackground
 
 		if ( background ) {
 
@@ -59661,7 +59671,12 @@ class NodeManager extends DataMap {
 
 					} else if ( background.isTexture === true ) {
 
-						return texture( background, screenUV.flipY() ).setUpdateMatrix( true );
+						// three-modded: like WebGLBackground, userData.flipX/flipY flip the texture and scene.backgroundColor tints it
+						const flip = uniform( new Vector2() ).setGroup( renderGroup ).onRenderUpdate( ( _, self ) => self.value.set( background.userData.flipX ? 1 : 0, background.userData.flipY ? 1 : 0 ) );
+						const tint = uniform( new Color() ).setGroup( renderGroup ).onRenderUpdate( ( { scene }, self ) => self.value.set( scene.backgroundColor || 0xffffff ) );
+						const uv = mix( screenUV.flipY(), screenUV.flipY().oneMinus(), flip );
+
+						return texture( background, uv ).setUpdateMatrix( true ).mul( vec4( tint, 1 ) );
 
 					} else if ( background.isColor !== true ) {
 
