@@ -50,7 +50,7 @@ And:
   `NoColorSpace` as the output color space, the canvas stays sRGB: the app encodes the final colors itself, for example
   in a screen pass.
 - `GLTFExporter`: the `writeMesh`, `writeNode`, `beforeParse` and `afterParse` hooks of a plugin can return a promise,
-  and the writer waits for it.
+  and the writer waits for it, also for the container node of an object with a pivot (three.js r183, #32774).
 - `ImageLoader`: a failed download (a 404, a network error) is handled like a failed decode: the cached `image:` entry
   is removed, the callbacks waiting on the same url get `onError`, and the `LoadingManager` item ends, after the
   manager's `onError`. Before, the next load of that url got an empty image in `onLoad` and the manager's `onLoad`
