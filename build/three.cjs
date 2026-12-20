@@ -45217,11 +45217,13 @@ class ImageLoader extends Loader {
 		}
 
 		const image = createElementNS( 'img' );
+		let downloaded; // the blob to keep in the cache once it decodes
 
 		function onImageLoad() {
 
 			removeEventListeners();
 
+			if ( downloaded !== undefined ) Cache.add( url, downloaded, 'blob' );
 			Cache.add( url, this );
 
 			if ( onLoad ) onLoad( this );
@@ -45288,7 +45290,7 @@ class ImageLoader extends Loader {
 					if ( url.endsWith( '.svg' ) || url.startsWith( 'data:image/svg' ) )
 						blob = new Blob( [ blob ], { type: 'image/svg+xml' } ); // hack for now. todo: blob SHOULD have the type from the content type in the response header or the mime type in the file name // https://github.com/whatwg/fetch/issues/540
 
-				Cache.add( url, blob, 'blob' );
+				downloaded = blob;
 				image.src = URL.createObjectURL( blob );
 
 			}, onProgress, ( event )=>{
@@ -48323,18 +48325,21 @@ class ImageBitmapLoader extends Loader {
 		fetchOptions.priority = this.priority;
 		fetchOptions.cache = this.cache;
 
+		let downloaded; // the blob to keep in the cache once it decodes
+
 		const promise = fetch( url, fetchOptions ).then( function ( res ) {
 
 			return res.blob();
 
 		} ).then( function ( blob ) {
 
-			Cache.add( url, blob, 'blob' );
+			downloaded = blob;
 
 			return createImageBitmap( blob, Object.assign( scope.options, { colorSpaceConversion: 'none' } ) );
 
 		} ).then( function ( imageBitmap ) {
 
+			Cache.add( url, downloaded, 'blob' );
 			Cache.add( url, imageBitmap );
 
 			if ( onLoad ) onLoad( imageBitmap );
