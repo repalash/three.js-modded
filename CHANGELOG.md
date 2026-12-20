@@ -81,6 +81,7 @@ From three-modded:
   environment, in both renderers: with an equirectangular one (an HDR or EXR file), or a blurred background, the sky
   stayed while the light and the reflections turned. The rotation is the one of three.js r184 (#33077), after
   `scene.backgroundRotation`: with no background rotation it shows the environment as the materials reflect it.
+  `scene.userData.backgroundFollowsEnvironment = false` keeps the sky as it was.
 - `BufferGeometryUtils.mergeVertices( geometry, 0 )` merges identical vertices (three.js r186, #34390), where it merged
   none. A negative tolerance, such as the `-1` of `toIndexedGeometry()` in threepipe and webgi, still merges none.
 - `GLTFExporter` writes WebP textures as WebP with the required `EXT_texture_webp` extension (three.js r184, #33117),
