@@ -65,7 +65,7 @@ And:
 - `USDLoader`: without a `texCoord2f`, `st` or `UVMap` primvar, the UVs come from a `float2[]` primvar with a value per
   point or per face-vertex, and `primvars:UVMap` uses its own `:indices`, not `primvars:st:indices` (as 0.168.10010).
 - `WebGPURenderer` has the background options of `WebGLRenderer`: `scene.background = 'environment'` (with
-  `environmentRotation` and `environmentIntensity` for a cube map, as in WebGL), `scene.backgroundColor` as the fill or
+  `environmentRotation`, and `environmentIntensity` for a cube map, as in WebGL), `scene.backgroundColor` as the fill or
   the tint of a 2D background, and its `userData.flipX` / `flipY`, applied after the texture matrix.
 
 `USDLoader`, with USDC support, and `Loader.setPriority()` / `setCache()` are three.js r187's own now, and the editor
@@ -77,9 +77,10 @@ From three-modded:
 - **Breaking** `renderer.cubemaps` and `renderer.cubeuvmaps` are removed: three.js r183 replaced both modules with
   `WebGLEnvironments` (#32792), which three-modded exposes as `renderer.environments`
   (`environments.get( texture, usePMREM )`).
-- With `scene.background = 'environment'`, the background is rotated by `scene.environmentRotation` the way three.js
-  r184 rotates environment maps (#33077), after `scene.backgroundRotation`: with no background rotation it shows the
-  environment as the materials reflect it.
+- **Breaking** With `scene.background = 'environment'`, the background turns with `scene.environmentRotation` for every
+  environment, in both renderers: with an equirectangular one (an HDR or EXR file), or a blurred background, the sky
+  stayed while the light and the reflections turned. The rotation is the one of three.js r184 (#33077), after
+  `scene.backgroundRotation`: with no background rotation it shows the environment as the materials reflect it.
 - `BufferGeometryUtils.mergeVertices( geometry, 0 )` merges identical vertices (three.js r186, #34390), where it merged
   none. A negative tolerance, such as the `-1` of `toIndexedGeometry()` in threepipe and webgi, still merges none.
 - `GLTFExporter` writes WebP textures as WebP with the required `EXT_texture_webp` extension (three.js r184, #33117),

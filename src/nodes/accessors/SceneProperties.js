@@ -13,9 +13,9 @@ function getSceneBackground( scene ) {
 
 }
 
-// three-modded: whether the background also takes environmentRotation and environmentIntensity. As in WebGLBackground, when
-// it draws the environment texture itself: a cube map that is not blurred ( or is a PMREM already ). An equirectangular
-// environment is converted to another texture there, and has the background settings only.
+// three-modded: whether the background also takes environmentIntensity. As in WebGLBackground, when it draws the environment
+// texture itself: a cube map that is not blurred ( or is a PMREM already ). An equirectangular environment is converted to
+// another texture there, and has the background intensity only.
 function isEnvironmentBackground( scene ) {
 
 	const background = getSceneBackground( scene );
@@ -57,7 +57,9 @@ export const backgroundRotation = /*@__PURE__*/ uniform( new Matrix4() ).setGrou
 		// note: since the matrix is orthonormal, we can use the more-efficient transpose() in lieu of invert()
 		_m1.makeRotationFromEuler( scene.backgroundRotation ).transpose();
 
-		if ( isEnvironmentBackground( scene ) ) {
+		const isEnvironment = scene.background === 'environment' && ! ( scene.backgroundNode && scene.backgroundNode.isNode );
+
+		if ( isEnvironment || isEnvironmentBackground( scene ) ) {
 
 			// after the background rotation, as WebGLBackground
 			_m1.premultiply( _m2.makeRotationFromEuler( scene.environmentRotation ).transpose() );
