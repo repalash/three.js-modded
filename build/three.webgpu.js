@@ -38847,13 +38847,15 @@ const Cache = {
 
 	files: {},
 
-	add: function ( key, file ) {
+	// three-modded: a typed file is kept under `<type>:<key>`
+
+	add: function ( key, file, type ) {
 
 		if ( this.enabled === false ) return;
 
 		// console.log( 'THREE.Cache', 'Adding key:', key );
 
-		this.files[ key ] = file;
+		this.files[ typedKey( key, type ) ] = file;
 
 	},
 
@@ -38863,13 +38865,15 @@ const Cache = {
 
 		// console.log( 'THREE.Cache', 'Checking key:', key );
 
-		return type ? Promise.resolve( this.files[ key ] ) : this.files[ key ];
+		const file = this.files[ typedKey( key, type ) ];
+
+		return type ? Promise.resolve( file ) : file;
 
 	},
 
-	remove: function ( key ) {
+	remove: function ( key, type ) {
 
-		delete this.files[ key ];
+		delete this.files[ typedKey( key, type ) ];
 
 	},
 
@@ -38880,6 +38884,12 @@ const Cache = {
 	}
 
 };
+
+function typedKey( key, type ) {
+
+	return type ? `${ type }:${ key }` : key;
+
+}
 
 class LoadingManager {
 
@@ -39142,8 +39152,15 @@ class FileLoader extends Loader {
 
 		url = this.manager.resolveURL( url );
 
-		( this.useCache ?
-			Cache.get( url, this.responseType, this.mimeType ) :
+		// record states ( avoid data race )
+		const mimeType = this.mimeType;
+		const responseType = this.responseType;
+		const useCache = this.useCache;
+
+		const key = `${ responseType }:${ mimeType }:${ url }`;
+
+		( useCache ?
+			Cache.get( url, responseType, mimeType ) :
 			Promise.resolve( undefined ) )
 			.then( ( cached )=>{
 
@@ -39165,9 +39182,9 @@ class FileLoader extends Loader {
 
 		// Check if request is duplicate
 
-		if ( loading[ url ] !== undefined ) {
+		if ( loading[ key ] !== undefined ) {
 
-			loading[ url ].push( {
+			loading[ key ].push( {
 
 				onLoad: onLoad,
 				onProgress: onProgress,
@@ -39180,9 +39197,9 @@ class FileLoader extends Loader {
 		}
 
 		// Initialise array for duplicate requests
-		loading[ url ] = [];
+		loading[ key ] = [];
 
-		loading[ url ].push( {
+		loading[ key ].push( {
 			onLoad: onLoad,
 			onProgress: onProgress,
 			onError: onError,
@@ -39196,10 +39213,6 @@ class FileLoader extends Loader {
 			cache: this.cache,
 			// An abort controller could be added within a future PR
 		} );
-
-		// record states ( avoid data race )
-		const mimeType = this.mimeType;
-		const responseType = this.responseType;
 
 		// start the fetch
 		fetch( req )
@@ -39224,7 +39237,7 @@ class FileLoader extends Loader {
 
 					}
 
-					const callbacks = loading[ url ];
+					const callbacks = loading[ key ];
 					const reader = response.body.getReader();
 
 					// Nginx needs X-File-Size check
@@ -39336,10 +39349,10 @@ class FileLoader extends Loader {
 
 				// Add to cache only on HTTP success, so that we do not cache
 				// error response bodies as proper responses to requests.
-				if ( this.useCache ) Cache.add( url, data, this.responseType );
+				if ( useCache ) Cache.add( url, data, responseType );
 
-				const callbacks = loading[ url ];
-				delete loading[ url ];
+				const callbacks = loading[ key ];
+				delete loading[ key ];
 
 				for ( let i = 0, il = callbacks.length; i < il; i ++ ) {
 
@@ -39353,17 +39366,17 @@ class FileLoader extends Loader {
 
 				// Abort errors and other errors are handled the same
 
-				const callbacks = loading[ url ];
+				const callbacks = loading[ key ];
 
 				if ( callbacks === undefined ) {
 
 					// When onLoad was called and url was deleted in `loading`
-					if ( this.useCache ) this.manager.itemError( url );
+					if ( useCache ) this.manager.itemError( url );
 					throw err;
 
 				}
 
-				delete loading[ url ];
+				delete loading[ key ];
 
 				for ( let i = 0, il = callbacks.length; i < il; i ++ ) {
 
@@ -39373,16 +39386,16 @@ class FileLoader extends Loader {
 				}
 
 				// with useCache = false the caller owns the manager item and reports the error itself
-				if ( this.useCache ) this.manager.itemError( url );
+				if ( useCache ) this.manager.itemError( url );
 
 			} )
 			.finally( () => {
 
-				if ( this.useCache ) this.manager.itemEnd( url );
+				if ( useCache ) this.manager.itemEnd( url );
 
 			} );
 
-		if ( this.useCache ) this.manager.itemStart( url );
+		if ( useCache ) this.manager.itemStart( url );
 
 		} );
 
@@ -39649,6 +39662,8 @@ class ImageLoader extends Loader {
 
 			removeEventListeners();
 
+			Cache.remove( url, 'blob' ); // the next load downloads it again
+
 			if ( onError ) onError( event );
 
 			scope.manager.itemError( url );
@@ -39706,7 +39721,6 @@ class ImageLoader extends Loader {
 
 			}, onProgress, ( event )=>{
 
-				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
 				onImageError.call( image, event );
 
 			} );
@@ -42895,6 +42909,7 @@ class ImageBitmapLoader extends Loader {
 			if ( onError ) onError( e );
 
 			Cache.remove( url );
+			Cache.remove( url, 'blob' );
 
 			scope.manager.itemError( url );
 			scope.manager.itemEnd( url );
