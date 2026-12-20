@@ -29851,7 +29851,8 @@ const backgroundRotation = /*@__PURE__*/ uniform( new Matrix4() ).setGroup( rend
 		// note: since the matrix is orthonormal, we can use the more-efficient transpose() in lieu of invert()
 		_m1.makeRotationFromEuler( scene.backgroundRotation ).transpose();
 
-		const isEnvironment = scene.background === 'environment' && ! ( scene.backgroundNode && scene.backgroundNode.isNode );
+		// unless scene.userData.backgroundFollowsEnvironment is false, as WebGLBackground
+		const isEnvironment = scene.background === 'environment' && scene.userData.backgroundFollowsEnvironment !== false && ! ( scene.backgroundNode && scene.backgroundNode.isNode );
 
 		if ( isEnvironment || isEnvironmentBackground( scene ) ) {
 
