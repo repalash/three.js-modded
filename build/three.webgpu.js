@@ -18472,9 +18472,18 @@ class NodeManager extends DataMap {
 						// three-modded: like WebGLBackground, userData.flipX/flipY flip the texture and scene.backgroundColor tints it
 						const flip = uniform( new Vector2() ).setGroup( renderGroup ).onRenderUpdate( ( _, self ) => self.value.set( background.userData.flipX ? 1 : 0, background.userData.flipY ? 1 : 0 ) );
 						const tint = uniform( new Color() ).setGroup( renderGroup ).onRenderUpdate( ( { scene }, self ) => self.value.set( scene.backgroundColor || 0xffffff ) );
-						const uv = mix( screenUV.flipY(), screenUV.flipY().oneMinus(), flip );
+						const uvTransform = uniform( background.matrix ).setGroup( renderGroup ).onRenderUpdate( () => {
 
-						return texture( background, uv ).setUpdateMatrix( true ).mul( vec4( tint, 1 ) );
+							if ( background.matrixAutoUpdate === true ) background.updateMatrix();
+
+							return background.matrix;
+
+						} );
+
+						// the flips come after the texture matrix, so the matrix is applied here and not by the texture node
+						const uv = uvTransform.mul( vec3( screenUV.flipY(), 1 ) ).xy;
+
+						return texture( background, mix( uv, uv.oneMinus(), flip ) ).setUpdateMatrix( false ).mul( vec4( tint, 1 ) );
 
 					} else if ( background.isColor !== true ) {
 
