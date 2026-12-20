@@ -92,6 +92,9 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 		const background = getBackground( scene );
 
 		const isEnvironment = background && background === scene.environment;
+
+		// 'environment' turns with the environment also when getBackground() converted it ( equirectangular, or blurred )
+		const rotatesWithEnvironment = isEnvironment || scene.background === 'environment';
 		const backgroundColor = scene.isScene && scene.backgroundColor !== undefined ? scene.backgroundColor : null;
 
 		if ( background && ( background.isCubeTexture || background.mapping === CubeUVReflectionMapping ) ) {
@@ -160,6 +163,10 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 			if ( isEnvironment ) {
 
 				boxMesh.material.uniforms.backgroundIntensity.value *= scene.environmentIntensity;
+
+			}
+
+			if ( rotatesWithEnvironment ) {
 
 				_e1.copy( scene.environmentRotation );
 
