@@ -76,6 +76,20 @@ export default QUnit.module( 'Addons', () => {
 
 			} );
 
+			QUnit.test( 'binary: a file over 4 GiB is an error', async ( assert ) => {
+
+				const exporter = new GLTFExporter().register( ( writer ) => ( {
+					afterParse() {
+
+						writer.buffers.push( { byteLength: Math.pow( 2, 32 ) } ); // only its size is read before the check
+
+					}
+				} ) );
+
+				await assert.rejects( exporter.parseAsync( createMesh(), { binary: true } ), /larger than 4 GiB/ );
+
+			} );
+
 			QUnit.test( 'json: buffer as a data URL', async ( assert ) => {
 
 				if ( typeof FileReader === 'undefined' ) {

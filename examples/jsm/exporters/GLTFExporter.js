@@ -610,6 +610,13 @@ class GLTFWriter {
 				+ GLB_CHUNK_PREFIX_BYTES + jsonChunk.byteLength
 				+ GLB_CHUNK_PREFIX_BYTES + binaryChunkByteLength;
 
+			// The lengths in a GLB are 32 bit.
+			if ( totalByteLength > 0xFFFFFFFF ) {
+
+				throw new Error( 'THREE.GLTFExporter: The file is larger than 4 GiB, the limit of a GLB.' );
+
+			}
+
 			const glb = new ArrayBuffer( totalByteLength );
 			const glbView = new DataView( glb );
 			const glbBytes = new Uint8Array( glb );
@@ -1388,7 +1395,7 @@ class GLTFWriter {
 					pending.push(
 
 						getToBlobPromise( canvas, mimeType )
-							.then( blob => new FileReader().readAsDataURL( blob ) )
+							.then( readAsDataURL )
 							.then( dataURL => {
 
 								imageDef.uri = dataURL;
