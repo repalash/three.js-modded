@@ -50,7 +50,7 @@ And:
   `NoColorSpace` as the output color space, the canvas stays sRGB: the app encodes the final colors itself, for example
   in a screen pass.
 - `GLTFExporter`: the `writeMesh`, `writeNode`, `beforeParse` and `afterParse` hooks of a plugin can return a promise,
-  and the writer waits for it.
+  and the writer waits for it, also for the container node of an object with a pivot (three.js r183, #32774).
 - `ImageLoader`: a failed download (a 404, a network error) is handled like a failed decode: the cached `image:` entry
   is removed, the callbacks waiting on the same url get `onError`, and the `LoadingManager` item ends, after the
   manager's `onError`. Before, the next load of that url got an empty image in `onLoad` and the manager's `onLoad`
@@ -62,6 +62,8 @@ And:
   and `cache` (three.js r187's `Loader.setPriority()` and `setCache()`) to the `FileLoader` that downloads the image.
 - `Cache` does not keep `blob:` urls under three-modded's plain url keys either (three.js r183 skips them by the key
   after the `file:` or `image:` prefix).
+- `USDLoader`: without a `texCoord2f`, `st` or `UVMap` primvar, the UVs come from a `float2[]` primvar with a value per
+  point or per face-vertex, and `primvars:UVMap` uses its own `:indices`, not `primvars:st:indices` (as 0.168.10010).
 
 `USDLoader`, with USDC support, and `Loader.setPriority()` / `setCache()` are three.js r187's own now, and the editor
 opens USD files as three.js r187 does.
@@ -123,7 +125,8 @@ From three.js r183–r187, the changes most likely to need a change in an app (t
 
 ### 0.187.10001-rc.1
 
-The first release candidate of the r187 merge, under the npm dist-tag `three-r187`.
+The first release candidate of the r187 merge, under the npm dist-tag `three-r187`. It has the `USDLoader` UV fixes of
+0.168.10010 (#29, #31), with their unit tests beside three.js r187's.
 
 ## r182
 
@@ -425,6 +428,12 @@ The first release candidate of the r177 merge, under the npm dist-tag `three-r17
 - `RenderPass.render( ..., depthRenderBuffer )` renders with an external depth buffer, and does nothing without a scene
   or camera. `ShaderPass.useExistingRenderTarget`, and `ShaderPass` works without a read or write buffer.
 - `SVGRenderer` lights with the direction from a directional light to its target.
+
+### 0.168.10010
+
+- `USDLoader`: without a `texCoord2f`, `st` or `UVMap` primvar, the UVs come from a `float2[]` primvar sized per point
+  or per face-vertex (e.g. `primvars:Texture_uv` in the Smithsonian's USDZ files, which loaded without UVs).
+- `USDLoader`: `primvars:UVMap` uses its own `:indices`, not `primvars:st:indices`.
 
 ### 0.168.10009
 

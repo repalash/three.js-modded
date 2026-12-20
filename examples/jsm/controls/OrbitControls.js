@@ -1055,7 +1055,7 @@ class OrbitControls extends Controls {
 
 	}
 
-	_getZoomScale( delta ) {
+	_getZoomScale( delta ) { // eslint-disable-line no-unused-vars
 
 		return this.enableDamping && ! this.zoomToCursor && ! this.object.isOrthographicCamera ? 1 : Math.pow( 0.95, this.zoomSpeed );
 		// todo try with delta
