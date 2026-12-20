@@ -37,7 +37,7 @@ class FileLoader extends Loader {
 
 		// record states ( avoid data race )
 		const mimeType = this.mimeType;
-		const responseType = this.responseType;
+		const responseType = this.responseType || 'text'; // '' is text, as in XMLHttpRequest
 		const useCache = this.useCache;
 
 		const key = `${ responseType }:${ mimeType }:${ url }`;

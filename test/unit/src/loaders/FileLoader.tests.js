@@ -86,6 +86,18 @@ export default QUnit.module( 'Loaders', () => {
 
 		} ) );
 
+		QUnit.test( 'load: an empty response type is text', ( assert ) => withProgressEvent( async () => {
+
+			const text = await new Promise( ( resolve, reject ) => {
+
+				new FileLoader().setResponseType( '' ).load( 'data:text/plain,file-loader-empty-response-type', resolve, undefined, reject );
+
+			} );
+
+			assert.strictEqual( text, 'file-loader-empty-response-type', 'The load gets text.' );
+
+		} ) );
+
 		QUnit.todo( 'setResponseType', ( assert ) => {
 
 			assert.ok( false, 'everything\'s gonna be alright' );

@@ -17,6 +17,10 @@ For each three.js revision, this file has:
 
 ## Unreleased
 
+- `GLTFExporter`: a GLB over 4 GiB, the limit of the format, is an error. Its length was written wrong. In a `.gltf`, a
+  texture that is encoded on an `OffscreenCanvas` (in a worker) is written: its `uri` was missing.
+- `FileLoader.setResponseType( '' )` is text, as in `XMLHttpRequest`. The load threw an error.
+
 ## r168
 
 ### Changes over three.js r168
