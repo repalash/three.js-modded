@@ -25,6 +25,9 @@ For each three.js revision, this file has:
   light or camera is in it) is not walked for the render lists or the shadow maps, unless
   `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
   draws. Not copied or saved.
+- `WebGLRenderer.getOpaqueSort()` and `getTransparentSort()`: the functions given to `setOpaqueSort()` and
+  `setTransparentSort()`, `null` for the default ones, so code that sets its own sort for a while (threepipe's
+  `TransmissionPlugin`) can put back the one an app set.
 
 ## r168
 
