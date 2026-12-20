@@ -25,6 +25,7 @@ For each three.js revision, this file has:
   equirectangular one (an HDR or EXR file), or a blurred background, only the light and the reflections turned and the
   sky stayed. A scene that has such a rotation shows another part of its sky now, the one its reflections show. A texture
   set as both `background` and `environment` is as before: `backgroundRotation` turns it.
+  `scene.userData.backgroundFollowsEnvironment = false` keeps the sky as it was.
 - `Object3D.proxiedSubtree`: an object whose whole subtree is drawn by proxies (every mesh in it has `drawnBy`, and no
   light or camera is in it) is not walked for the render lists or the shadow maps, unless
   `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
@@ -100,7 +101,7 @@ For each three.js revision, this file has:
 **Background**
 - `scene.background = 'environment'` shows `scene.environment`, rotated by `scene.environmentRotation`. A PMREM
   environment, or a cube one without `backgroundBlurriness`, also takes `scene.environmentIntensity`; an equirectangular
-  one does not.
+  one does not. With `scene.userData.backgroundFollowsEnvironment = false`, only the first two are rotated.
 - For a 2D background texture: `scene.backgroundColor` multiplies it, or is the background when there is no texture, and
   `texture.userData.flipX` and `flipY` flip it.
 - `WebGLBackground.getPlaneMesh()`, `getBoxMesh()` and `getBoxMesh2()`.
