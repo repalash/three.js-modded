@@ -17,6 +17,18 @@ For each three.js revision, this file has:
 
 ## Unreleased
 
+- `Cache`: an entry with a `type` (the responses of `FileLoader`, the blobs of `ImageLoader` and `ImageBitmapLoader`) is
+  kept under `<type>:<key>`, apart from the entry without a type (a decoded image or bitmap) and from the other types.
+  They all used the url before, so with `Cache.enabled` and no asynchronous cache behind `Cache`, a second load of an
+  image that was still loading could get its blob, `ImageLoader` threw on a url cached as text or an `ArrayBuffer`, and
+  `FileLoader` could return the data of another response type. The blob of an image that fails to decode is removed, so
+  the next load downloads it again.
+  **Breaking** `Cache.get( url )` without a type no longer returns the response of a `FileLoader`: pass its type
+  (`await Cache.get( url, 'text' )`). three.js r183 also moved it, to `file:<url>`.
+- `FileLoader`: requests for the same url are merged only when they have the same `responseType` and `mimeType` (a text
+  request and the blob request of `ImageLoader` for one url both got the first response). `load()` uses the
+  `responseType`, `mimeType` and `useCache` of the loader when it is called; it read them after the asynchronous cache
+  lookup.
 - `Object3D.drawnBy` and `Object3D.isDrawProxy`: an object whose `drawnBy` is set (to the batch or instanced mesh
   that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
   With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
@@ -134,7 +146,8 @@ For each three.js revision, this file has:
 
 **Loaders**
 - `Cache.get( key, type )` returns a promise when `type` is given, so an app can put an asynchronous cache behind
-  `Cache`.
+  `Cache`. `Cache.add( key, file, type )` and `Cache.remove( key, type )`: an entry with a `type` is kept under
+  `<type>:<key>`, apart from the entry without a type.
 - `FileLoader`:
   - `useCache` (default `true`). With `useCache = false` the loading manager is not told about the request
     (`itemStart` / `itemEnd` / `itemError`).
