@@ -7318,6 +7318,21 @@ class Object3D extends EventDispatcher {
 
 		this.animations = [];
 
+		// three-modded: another object (a batch or an instanced mesh that holds this one) draws this object. The
+		// renderer leaves it out of its render lists and shadow maps, but not its children; with
+		// renderer.userData.drawProxiedObjects it draws it, and leaves out the objects marked isDrawProxy. Not copied
+		// by copy() or clone(), not saved by toJSON().
+		this.drawnBy = null;
+
+		// three-modded: this object draws other objects (see drawnBy): left out when renderer.userData.drawProxiedObjects
+		// is true.
+		this.isDrawProxy = false;
+
+		// three-modded: this object and everything under it is drawn by proxies (every mesh in it has drawnBy, and it has
+		// no light, camera or other object the renderer needs to see). The renderer does not walk this subtree for its
+		// render lists or shadow maps, unless renderer.userData.drawProxiedObjects is true. Not copied, not saved.
+		this.proxiedSubtree = false;
+
 		this.userData = {};
 
 	}
@@ -38832,13 +38847,15 @@ const Cache = {
 
 	files: {},
 
-	add: function ( key, file ) {
+	// three-modded: a typed file is kept under `<type>:<key>`
+
+	add: function ( key, file, type ) {
 
 		if ( this.enabled === false ) return;
 
 		// console.log( 'THREE.Cache', 'Adding key:', key );
 
-		this.files[ key ] = file;
+		this.files[ typedKey( key, type ) ] = file;
 
 	},
 
@@ -38848,13 +38865,15 @@ const Cache = {
 
 		// console.log( 'THREE.Cache', 'Checking key:', key );
 
-		return type ? Promise.resolve( this.files[ key ] ) : this.files[ key ];
+		const file = this.files[ typedKey( key, type ) ];
+
+		return type ? Promise.resolve( file ) : file;
 
 	},
 
-	remove: function ( key ) {
+	remove: function ( key, type ) {
 
-		delete this.files[ key ];
+		delete this.files[ typedKey( key, type ) ];
 
 	},
 
@@ -38865,6 +38884,12 @@ const Cache = {
 	}
 
 };
+
+function typedKey( key, type ) {
+
+	return type ? `${ type }:${ key }` : key;
+
+}
 
 class LoadingManager {
 
@@ -39127,8 +39152,15 @@ class FileLoader extends Loader {
 
 		url = this.manager.resolveURL( url );
 
-		( this.useCache ?
-			Cache.get( url, this.responseType, this.mimeType ) :
+		// record states ( avoid data race )
+		const mimeType = this.mimeType;
+		const responseType = this.responseType;
+		const useCache = this.useCache;
+
+		const key = `${ responseType }:${ mimeType }:${ url }`;
+
+		( useCache ?
+			Cache.get( url, responseType, mimeType ) :
 			Promise.resolve( undefined ) )
 			.then( ( cached )=>{
 
@@ -39150,9 +39182,9 @@ class FileLoader extends Loader {
 
 		// Check if request is duplicate
 
-		if ( loading[ url ] !== undefined ) {
+		if ( loading[ key ] !== undefined ) {
 
-			loading[ url ].push( {
+			loading[ key ].push( {
 
 				onLoad: onLoad,
 				onProgress: onProgress,
@@ -39165,9 +39197,9 @@ class FileLoader extends Loader {
 		}
 
 		// Initialise array for duplicate requests
-		loading[ url ] = [];
+		loading[ key ] = [];
 
-		loading[ url ].push( {
+		loading[ key ].push( {
 			onLoad: onLoad,
 			onProgress: onProgress,
 			onError: onError,
@@ -39181,10 +39213,6 @@ class FileLoader extends Loader {
 			cache: this.cache,
 			// An abort controller could be added within a future PR
 		} );
-
-		// record states ( avoid data race )
-		const mimeType = this.mimeType;
-		const responseType = this.responseType;
 
 		// start the fetch
 		fetch( req )
@@ -39209,7 +39237,7 @@ class FileLoader extends Loader {
 
 					}
 
-					const callbacks = loading[ url ];
+					const callbacks = loading[ key ];
 					const reader = response.body.getReader();
 
 					// Nginx needs X-File-Size check
@@ -39321,10 +39349,10 @@ class FileLoader extends Loader {
 
 				// Add to cache only on HTTP success, so that we do not cache
 				// error response bodies as proper responses to requests.
-				if ( this.useCache ) Cache.add( url, data, this.responseType );
+				if ( useCache ) Cache.add( url, data, responseType );
 
-				const callbacks = loading[ url ];
-				delete loading[ url ];
+				const callbacks = loading[ key ];
+				delete loading[ key ];
 
 				for ( let i = 0, il = callbacks.length; i < il; i ++ ) {
 
@@ -39338,17 +39366,17 @@ class FileLoader extends Loader {
 
 				// Abort errors and other errors are handled the same
 
-				const callbacks = loading[ url ];
+				const callbacks = loading[ key ];
 
 				if ( callbacks === undefined ) {
 
 					// When onLoad was called and url was deleted in `loading`
-					if ( this.useCache ) this.manager.itemError( url );
+					if ( useCache ) this.manager.itemError( url );
 					throw err;
 
 				}
 
-				delete loading[ url ];
+				delete loading[ key ];
 
 				for ( let i = 0, il = callbacks.length; i < il; i ++ ) {
 
@@ -39358,16 +39386,16 @@ class FileLoader extends Loader {
 				}
 
 				// with useCache = false the caller owns the manager item and reports the error itself
-				if ( this.useCache ) this.manager.itemError( url );
+				if ( useCache ) this.manager.itemError( url );
 
 			} )
 			.finally( () => {
 
-				if ( this.useCache ) this.manager.itemEnd( url );
+				if ( useCache ) this.manager.itemEnd( url );
 
 			} );
 
-		if ( this.useCache ) this.manager.itemStart( url );
+		if ( useCache ) this.manager.itemStart( url );
 
 		} );
 
@@ -39617,11 +39645,13 @@ class ImageLoader extends Loader {
 		}
 
 		const image = createElementNS( 'img' );
+		let downloaded; // the blob to keep in the cache once it decodes
 
 		function onImageLoad() {
 
 			removeEventListeners();
 
+			if ( downloaded !== undefined ) Cache.add( url, downloaded, 'blob' );
 			Cache.add( url, this );
 
 			if ( onLoad ) onLoad( this );
@@ -39633,6 +39663,8 @@ class ImageLoader extends Loader {
 		function onImageError( event ) {
 
 			removeEventListeners();
+
+			Cache.remove( url, 'blob' ); // the next load downloads it again
 
 			if ( onError ) onError( event );
 
@@ -39686,12 +39718,11 @@ class ImageLoader extends Loader {
 					if ( url.endsWith( '.svg' ) || url.startsWith( 'data:image/svg' ) )
 						blob = new Blob( [ blob ], { type: 'image/svg+xml' } ); // hack for now. todo: blob SHOULD have the type from the content type in the response header or the mime type in the file name // https://github.com/whatwg/fetch/issues/540
 
-				Cache.add( url, blob, 'blob' );
+				downloaded = blob;
 				image.src = URL.createObjectURL( blob );
 
 			}, onProgress, ( event )=>{
 
-				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
 				onImageError.call( image, event );
 
 			} );
@@ -42855,18 +42886,21 @@ class ImageBitmapLoader extends Loader {
 		fetchOptions.priority = this.priority;
 		fetchOptions.cache = this.cache;
 
+		let downloaded; // the blob to keep in the cache once it decodes
+
 		const promise = fetch( url, fetchOptions ).then( function ( res ) {
 
 			return res.blob();
 
 		} ).then( function ( blob ) {
 
-			Cache.add( url, blob, 'blob' );
+			downloaded = blob;
 
 			return createImageBitmap( blob, Object.assign( scope.options, { colorSpaceConversion: 'none' } ) );
 
 		} ).then( function ( imageBitmap ) {
 
+			Cache.add( url, downloaded, 'blob' );
 			Cache.add( url, imageBitmap );
 
 			if ( onLoad ) onLoad( imageBitmap );
@@ -42880,6 +42914,7 @@ class ImageBitmapLoader extends Loader {
 			if ( onError ) onError( e );
 
 			Cache.remove( url );
+			Cache.remove( url, 'blob' );
 
 			scope.manager.itemError( url );
 			scope.manager.itemEnd( url );
