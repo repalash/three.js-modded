@@ -1411,6 +1411,10 @@ function WebGLBackground( renderer, environments, state, objects, alpha, premult
 		const background = getBackground( scene );
 
 		const isEnvironment = background && background === scene.environment;
+
+		// 'environment' turns with the environment also when getBackground() converted it ( equirectangular, or blurred ), unless
+		// scene.userData.backgroundFollowsEnvironment is false
+		const rotatesWithEnvironment = isEnvironment || ( scene.background === 'environment' && scene.userData.backgroundFollowsEnvironment !== false );
 		const backgroundColor = scene.isScene && scene.backgroundColor !== undefined ? scene.backgroundColor : null;
 
 		if ( background && background.isCubeTexture ) {
@@ -1468,6 +1472,10 @@ function WebGLBackground( renderer, environments, state, objects, alpha, premult
 			if ( isEnvironment ) {
 
 				boxMesh.material.uniforms.backgroundIntensity.value *= scene.environmentIntensity;
+
+			}
+
+			if ( rotatesWithEnvironment ) {
 
 				// the environment rotation as WebGLMaterials applies it to envMapRotation, after the background rotation
 				// and before the flip of cube maps that are not render targets
