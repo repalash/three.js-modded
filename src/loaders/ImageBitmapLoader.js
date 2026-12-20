@@ -86,18 +86,21 @@ class ImageBitmapLoader extends Loader {
 		fetchOptions.priority = this.priority;
 		fetchOptions.cache = this.cache;
 
+		let downloaded; // the blob to keep in the cache once it decodes
+
 		const promise = fetch( url, fetchOptions ).then( function ( res ) {
 
 			return res.blob();
 
 		} ).then( function ( blob ) {
 
-			Cache.add( url, blob, 'blob' );
+			downloaded = blob;
 
 			return createImageBitmap( blob, Object.assign( scope.options, { colorSpaceConversion: 'none' } ) );
 
 		} ).then( function ( imageBitmap ) {
 
+			Cache.add( url, downloaded, 'blob' );
 			Cache.add( url, imageBitmap );
 
 			if ( onLoad ) onLoad( imageBitmap );
