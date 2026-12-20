@@ -57,11 +57,24 @@ class Background extends DataMap {
 	update( scene, renderList, renderContext ) {
 
 		const renderer = this.renderer;
-		const background = this.nodes.getBackgroundNode( scene ) || scene.background;
+		const sceneBackground = scene.background === 'environment' ? scene.environment : scene.background; // three-modded: background = 'environment', as WebGLBackground
+		const background = this.nodes.getBackgroundNode( scene ) || sceneBackground;
 
 		let forceClear = false;
 
-		if ( background === null ) {
+		if ( background === null && scene.backgroundColor ) {
+
+			// three-modded: with no background, scene.backgroundColor fills it ( times backgroundIntensity ), as WebGLBackground
+
+			scene.backgroundColor.getRGB( _clearColor );
+			_clearColor.r *= scene.backgroundIntensity;
+			_clearColor.g *= scene.backgroundIntensity;
+			_clearColor.b *= scene.backgroundIntensity;
+			_clearColor.a = 1;
+
+			forceClear = true;
+
+		} else if ( background === null ) {
 
 			// no background settings, use clear color configuration from the renderer
 

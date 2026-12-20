@@ -4,10 +4,12 @@ import NodeBuilderState from './NodeBuilderState.js';
 import NodeMaterial from '../../../materials/nodes/NodeMaterial.js';
 import { cubeMapNode } from '../../../nodes/utils/CubeMapNode.js';
 import { NodeFrame, NodeUpdateType, StackTrace } from '../../../nodes/Nodes.js';
-import { renderGroup, cubeTexture, texture, fog, rangeFogFactor, densityFogFactor, reference, pmremTexture, screenUV, uniform } from '../../../nodes/TSL.js';
+import { renderGroup, cubeTexture, texture, fog, rangeFogFactor, densityFogFactor, reference, pmremTexture, screenUV, uniform, vec3, vec4, mix } from '../../../nodes/TSL.js';
 import { builtin } from '../../../nodes/accessors/BuiltinNode.js';
 
 import { EquirectangularReflectionMapping, EquirectangularRefractionMapping } from '../../../constants.js';
+import { Color } from '../../../math/Color.js';
+import { Vector2 } from '../../../math/Vector2.js';
 import { hashArray } from '../../../nodes/core/NodeUtils.js';
 import { error, yieldToMain } from '../../../utils.js';
 
@@ -749,7 +751,7 @@ class NodeManager extends DataMap {
 	updateBackground( scene ) {
 
 		const sceneData = this.get( scene );
-		const background = scene.background;
+		const background = scene.background === 'environment' ? scene.environment : scene.background; // three-modded: background = 'environment', as WebGLBackground
 
 		if ( background ) {
 
@@ -785,7 +787,21 @@ class NodeManager extends DataMap {
 
 					} else if ( background.isTexture === true ) {
 
-						return texture( background, screenUV.flipY() ).setUpdateMatrix( true );
+						// three-modded: like WebGLBackground, userData.flipX/flipY flip the texture and scene.backgroundColor tints it
+						const flip = uniform( new Vector2() ).setGroup( renderGroup ).onRenderUpdate( ( _, self ) => self.value.set( background.userData.flipX ? 1 : 0, background.userData.flipY ? 1 : 0 ) );
+						const tint = uniform( new Color() ).setGroup( renderGroup ).onRenderUpdate( ( { scene }, self ) => self.value.set( scene.backgroundColor || 0xffffff ) );
+						const uvTransform = uniform( background.matrix ).setGroup( renderGroup ).onRenderUpdate( () => {
+
+							if ( background.matrixAutoUpdate === true ) background.updateMatrix();
+
+							return background.matrix;
+
+						} );
+
+						// the flips come after the texture matrix, so the matrix is applied here and not by the texture node
+						const uv = uvTransform.mul( vec3( screenUV.flipY(), 1 ) ).xy;
+
+						return texture( background, mix( uv, uv.oneMinus(), flip ) ).setUpdateMatrix( false ).mul( vec4( tint, 1 ) );
 
 					} else if ( background.isColor !== true ) {
 

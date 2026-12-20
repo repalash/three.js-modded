@@ -64,6 +64,9 @@ And:
   after the `file:` or `image:` prefix).
 - `USDLoader`: without a `texCoord2f`, `st` or `UVMap` primvar, the UVs come from a `float2[]` primvar with a value per
   point or per face-vertex, and `primvars:UVMap` uses its own `:indices`, not `primvars:st:indices` (as 0.168.10010).
+- `WebGPURenderer` has the background options of `WebGLRenderer`: `scene.background = 'environment'` (with
+  `environmentRotation` and `environmentIntensity` for a cube map, as in WebGL), `scene.backgroundColor` as the fill or
+  the tint of a 2D background, and its `userData.flipX` / `flipY`, applied after the texture matrix.
 
 `USDLoader`, with USDC support, and `Loader.setPriority()` / `setCache()` are three.js r187's own now, and the editor
 opens USD files as three.js r187 does.
