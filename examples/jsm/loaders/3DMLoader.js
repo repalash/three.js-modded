@@ -1029,6 +1029,8 @@ function Rhino3dmWorker() {
 	let libraryConfig;
 	let rhino;
 	let taskID;
+	const SUBD_MAX_FACES = 500000;
+	let subdLevel; // of the file that is decoded, set by its first SubD object
 	// 8.x/9.x compat: 9.x made table/getter functions into properties, value types into {X,Y,Z}/{T0,T1}/{M00..}/{R,G,B,A}
 	const T = ( o, n ) => ( typeof o[ n ] === 'function' ? o[ n ]() : o[ n ] );
 	const items = ( t ) => { if ( ! t ) return []; if ( typeof t[ Symbol.iterator ] === 'function' ) return [ ...t ]; const a = []; for ( let i = 0; i < t.count; i ++ ) a.push( t.get( i ) ); return a; };
@@ -1099,6 +1101,8 @@ function Rhino3dmWorker() {
 	};
 
 	function decodeObjects( rhino, buffer ) {
+
+		subdLevel = undefined;
 
 		const arr = new Uint8Array( buffer );
 		const doc = rhino.File3dm.fromByteArray( arr );
@@ -1566,9 +1570,9 @@ function Rhino3dmWorker() {
 			case rhino.ObjectType.SubD:
 
 				// TODO: precalculate resulting vertices and faces and warn on excessive results
-				_geometry.subdivide( 3 );
-				// 8.0.1 and 9.x take ( subd ), 8.4 to 8.35 take ( subd, includeTextureCoordinates ) and some of them refuse one argument
-				mesh = rhino.Mesh.createFromSubDControlNet.length > 1 ? rhino.Mesh.createFromSubDControlNet( _geometry, false ) : rhino.Mesh.createFromSubDControlNet( _geometry );
+				if ( subdLevel === undefined ) subdLevel = getSubDLevel( doc );
+				if ( subdLevel > 0 ) _geometry.subdivide( subdLevel );
+				mesh = controlNetMesh( _geometry );
 				if ( mesh ) {
 
 					geometry = toJSON( mesh );
@@ -1656,6 +1660,46 @@ function Rhino3dmWorker() {
 			_geometry.delete(); _attributes.delete();
 
 		}
+
+	}
+
+	// 8.0.1 and 9.x take ( subd ), 8.4 to 8.35 take ( subd, includeTextureCoordinates ) and some of them refuse one argument
+	function controlNetMesh( subd ) {
+
+		return rhino.Mesh.createFromSubDControlNet.length > 1 ? rhino.Mesh.createFromSubDControlNet( subd, false ) : rhino.Mesh.createFromSubDControlNet( subd );
+
+	}
+
+	// The subdivision level of the SubD objects of a file. Each level has 4 times the faces: 3 for most files, and less when
+	// all of them together would pass SUBD_MAX_FACES, as the 2 GB of rhino3dm run out at about 2M faces and the worker crashes.
+	function getSubDLevel( doc ) {
+
+		let faces = 0;
+
+		for ( const object of items( T( doc, 'objects' ) ) ) {
+
+			const geometry = T( object, 'geometry' );
+
+			if ( geometry.objectType === rhino.ObjectType.SubD ) {
+
+				const mesh = controlNetMesh( geometry );
+
+				if ( mesh ) {
+
+					faces += T( mesh, 'faces' ).count;
+					mesh.delete();
+
+				}
+
+			}
+
+			geometry.delete();
+
+		}
+
+		let level = 3;
+		while ( level > 0 && faces * Math.pow( 4, level ) > SUBD_MAX_FACES ) level --;
+		return level;
 
 	}
 

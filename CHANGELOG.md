@@ -212,6 +212,9 @@ For each three.js revision, this file has:
 - `Rhino3dmLoader` (3DM): SubD objects load with rhino3dm 8.0.1. `Mesh.createFromSubDControlNet()` gets a second
   argument only from the builds that take one (8.4 to 8.35); 8.0.1 takes one and failed the whole file with "called
   with 2 arguments".
+- `Rhino3dmLoader` (3DM): the SubD objects of a file are subdivided 3 times, as before, or less when all of them together
+  would have more than 500,000 faces. Each level has 4 times the faces, and a 23 MB file with 43 SubD objects ran out of
+  the 2 GB that rhino3dm can use.
 - `Rhino3dmLoader` (3DM): the worker runs with rhino3dm 8.x and 9.x (`setLibraryPath()` to either). 9.x made the
   table and getter functions into properties and returns `{X,Y,Z}`, `{T0,T1}`, `{M00..M33}` and `{R,G,B,A}` values;
   the worker reads both forms and gives the main thread the 8.x shapes: every field the loader reads is the same.
