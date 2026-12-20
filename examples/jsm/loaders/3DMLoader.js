@@ -1468,7 +1468,7 @@ function Rhino3dmWorker() {
 				position.type = 'Float32Array';
 				position.array = [ pt[ 0 ], pt[ 1 ], pt[ 2 ] ];
 
-				const _color = _attributes.drawColor( doc );
+				const _color = C( _attributes.drawColor( doc ) );
 
 				color.itemSize = 3;
 				color.type = 'Float32Array';
@@ -1694,6 +1694,7 @@ function Rhino3dmWorker() {
 			}
 
 			geometry.delete();
+			object.delete();
 
 		}
 
