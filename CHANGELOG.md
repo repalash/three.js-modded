@@ -21,7 +21,8 @@ For each three.js revision, this file has:
   kept under `<type>:<key>`, apart from the entry without a type (a decoded image or bitmap) and from the other types.
   They all used the url before, so with `Cache.enabled` and no asynchronous cache behind `Cache`, a second load of an
   image that was still loading could get its blob, `ImageLoader` threw on a url cached as text or an `ArrayBuffer`, and
-  `FileLoader` could return the data of another response type.
+  `FileLoader` could return the data of another response type. The blob of an image that fails to decode is removed, so
+  the next load downloads it again.
   **Breaking** `Cache.get( url )` without a type no longer returns the response of a `FileLoader`: pass its type
   (`await Cache.get( url, 'text' )`). three.js r183 also moved it, to `file:<url>`.
 - `FileLoader`: requests for the same url are merged only when they have the same `responseType` and `mimeType` (a text

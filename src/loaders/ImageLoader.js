@@ -57,6 +57,8 @@ class ImageLoader extends Loader {
 
 			removeEventListeners();
 
+			Cache.remove( url, 'blob' ); // the next load downloads it again
+
 			if ( onError ) onError( event );
 
 			scope.manager.itemError( url );
