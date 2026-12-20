@@ -10883,9 +10883,12 @@ class Background extends DataMap {
 
 		if ( background === null && scene.backgroundColor ) {
 
-			// three-modded: with no background, scene.backgroundColor fills it, as WebGLBackground
+			// three-modded: with no background, scene.backgroundColor fills it ( times backgroundIntensity ), as WebGLBackground
 
 			scene.backgroundColor.getRGB( _clearColor );
+			_clearColor.r *= scene.backgroundIntensity;
+			_clearColor.g *= scene.backgroundIntensity;
+			_clearColor.b *= scene.backgroundIntensity;
 			_clearColor.a = 1;
 
 			forceClear = true;
