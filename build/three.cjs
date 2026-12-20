@@ -1879,6 +1879,7 @@ class Source {
 	constructor( data = null ) {
 
 		this.isSource = true;
+		this.isTextureSource = true;
 
 		Object.defineProperty( this, 'id', { value: _sourceId ++ } );
 
@@ -44872,7 +44873,7 @@ class FileLoader extends Loader {
 				if ( callbacks === undefined ) {
 
 					// When onLoad was called and url was deleted in `loading`
-					this.manager.itemError( url );
+					if ( this.useCache ) this.manager.itemError( url );
 					throw err;
 
 				}
@@ -44886,7 +44887,8 @@ class FileLoader extends Loader {
 
 				}
 
-				this.manager.itemError( url );
+				// with useCache = false the caller owns the manager item and reports the error itself
+				if ( this.useCache ) this.manager.itemError( url );
 
 			} )
 			.finally( () => {
@@ -45219,10 +45221,15 @@ class ImageLoader extends Loader {
 
 			}, onProgress, ( event )=>{
 
-				removeEventListeners();
-				if ( onError ) onError( event );
+				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
+				onImageError.call( image, event );
 
 			} );
+
+		} ).catch( ( error )=>{
+
+			// a failing cache lookup (CacheStorage unavailable, quota, corrupted entry) must not leave the load pending forever
+			onImageError.call( image, error );
 
 		} );
 
@@ -54924,6 +54931,7 @@ exports.TangentSpaceNormalMap = TangentSpaceNormalMap;
 exports.TetrahedronGeometry = TetrahedronGeometry;
 exports.Texture = Texture;
 exports.TextureLoader = TextureLoader;
+exports.TextureSource = Source;
 exports.TextureUtils = TextureUtils;
 exports.TorusGeometry = TorusGeometry;
 exports.TorusKnotGeometry = TorusKnotGeometry;

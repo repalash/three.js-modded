@@ -196,15 +196,27 @@ export default QUnit.module( 'Renderers', () => {
 
 		} );
 
-		QUnit.todo( 'setOpaqueSort', ( assert ) => {
+		QUnit.test( 'setOpaqueSort/getOpaqueSort', ( assert ) => {
 
-			assert.ok( false, 'everything\'s gonna be alright' );
+			const renderer = new WebGLRenderer();
+			const sort = ( a, b ) => a.id - b.id;
+			assert.strictEqual( renderer.getOpaqueSort(), null, 'null by default ( the default sort )' );
+			renderer.setOpaqueSort( sort );
+			assert.strictEqual( renderer.getOpaqueSort(), sort, 'returns the function that was set' );
+			renderer.setOpaqueSort( null );
+			assert.strictEqual( renderer.getOpaqueSort(), null, 'null again after setting null' );
 
 		} );
 
-		QUnit.todo( 'setTransparentSort', ( assert ) => {
+		QUnit.test( 'setTransparentSort/getTransparentSort', ( assert ) => {
 
-			assert.ok( false, 'everything\'s gonna be alright' );
+			const renderer = new WebGLRenderer();
+			const sort = ( a, b ) => a.id - b.id;
+			assert.strictEqual( renderer.getTransparentSort(), null, 'null by default ( the default sort )' );
+			renderer.setTransparentSort( sort );
+			assert.strictEqual( renderer.getTransparentSort(), sort, 'returns the function that was set' );
+			renderer.setTransparentSort( null );
+			assert.strictEqual( renderer.getTransparentSort(), null, 'null again after setting null' );
 
 		} );
 

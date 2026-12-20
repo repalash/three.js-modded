@@ -1,6 +1,6 @@
 {
   "name": "three-modded",
-  "version": "0.168.10008",
+  "version": "0.168.10010",
   "description": "JavaScript 3D library",
   "type": "module",
   "main": "./build/three.cjs",
@@ -110,7 +110,8 @@
     "rollup": "^4.6.0",
     "rollup-plugin-filesize": "^10.0.0",
     "rollup-plugin-visualizer": "^5.9.0",
-    "servez": "^2.0.0"
+    "servez": "^2.0.0",
+    "three": "file:"
   },
   "overrides": {
     "jpeg-js": "^0.4.4"

@@ -17,20 +17,31 @@ For each three.js revision, this file has:
 
 ## Unreleased
 
-- **Breaking** `USDZLoader` is no longer exported from `three/addons` (`examples/jsm/Addons.js`), as in three.js r179.
-  Use `USDLoader`, which loads `.usdz`, `.usd`, `.usda` and `.usdc` files:
-  `import { USDLoader } from 'three/addons/loaders/USDLoader.js'` (or from `three/addons`).
-  `three/addons/loaders/USDZLoader.js` is still there as a deprecated subclass of `USDLoader`.
-- `USDLoader` from three.js r187, with USDC (binary) support: `.usdz`, `.usd`, `.usda` and `.usdc` files. The editor
-  opens them with it.
-- `Loader.setPriority( 'high' | 'low' | 'auto' )` and `Loader.setCache( RequestCache )` from three.js r187. They set
-  the `priority` and `cache` of the `fetch()` requests of a loader, and the core loaders pass them to the loaders they use.
+- `Object3D.drawnBy` and `Object3D.isDrawProxy`: an object whose `drawnBy` is set (to the batch or instanced mesh
+  that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
+  With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
+  a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
+- `Object3D.proxiedSubtree`: an object whose whole subtree is drawn by proxies (every mesh in it has `drawnBy`, and no
+  light or camera is in it) is not walked for the render lists or the shadow maps, unless
+  `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
+  draws. Not copied or saved.
+- `WebGLRenderer.getOpaqueSort()` and `getTransparentSort()`: the functions given to `setOpaqueSort()` and
+  `setTransparentSort()`, `null` for the default ones, so code that sets its own sort for a while (threepipe's
+  `TransmissionPlugin`) can put back the one an app set.
 
 ## r168
 
 ### Changes over three.js r168
 
 **WebGLRenderer**
+- `Object3D.drawnBy` and `Object3D.isDrawProxy`: an object whose `drawnBy` is set (to the batch or instanced mesh
+  that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
+  With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
+  a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
+- `Object3D.proxiedSubtree`: an object whose whole subtree is drawn by proxies (every mesh in it has `drawnBy`, and no
+  light or camera is in it) is not walked for the render lists or the shadow maps, unless
+  `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
+  draws. Not copied or saved.
 - Parts of `render()` can be switched off in `renderer.userData`: `backgroundRender`, `shadowMapRender`, `sceneRender`,
   `opaqueRender` and `transparentRender` (`false` skips that part).
 - Transmission:
@@ -121,7 +132,7 @@ For each three.js revision, this file has:
   `Cache`.
 - `FileLoader`:
   - `useCache` (default `true`). With `useCache = false` the loading manager is not told about the request
-    (`itemStart` / `itemEnd`).
+    (`itemStart` / `itemEnd` / `itemError`).
   - `responseType` defaults to `'text'`.
   - `load()` looks in the cache asynchronously, so the request starts a microtask later.
 - `ImageLoader` downloads with `FileLoader` and caches the image as a blob:
@@ -203,6 +214,29 @@ For each three.js revision, this file has:
 - `RenderPass.render( ..., depthRenderBuffer )` renders with an external depth buffer, and does nothing without a scene
   or camera. `ShaderPass.useExistingRenderTarget`, and `ShaderPass` works without a read or write buffer.
 - `SVGRenderer` lights with the direction from a directional light to its target.
+
+### 0.168.10010
+
+- `USDLoader`: without a `texCoord2f`, `st` or `UVMap` primvar, the UVs come from a `float2[]` primvar sized per point
+  or per face-vertex (e.g. `primvars:Texture_uv` in the Smithsonian's USDZ files, which loaded without UVs).
+- `USDLoader`: `primvars:UVMap` uses its own `:indices`, not `primvars:st:indices`.
+
+### 0.168.10009
+
+- `ImageLoader`: a failed download (a 404, a network error) or a failing cache lookup calls `onError` and ends the
+  `LoadingManager` item, after the manager's `onError`. Before, the manager's `onLoad` never ran after such a load,
+  and a failing cache lookup left the load pending.
+- **Breaking** `USDZLoader` is no longer exported from `three/addons` (`examples/jsm/Addons.js`), as in three.js r179.
+  Use `USDLoader`, which loads `.usdz`, `.usd`, `.usda` and `.usdc` files:
+  `import { USDLoader } from 'three/addons/loaders/USDLoader.js'` (or from `three/addons`).
+  `three/addons/loaders/USDZLoader.js` is still there as a deprecated subclass of `USDLoader`.
+- `USDLoader` from three.js r187, with USDC (binary) support: `.usdz`, `.usd`, `.usda` and `.usdc` files. The editor
+  opens them with it.
+- `Loader.setPriority( 'high' | 'low' | 'auto' )` and `Loader.setCache( RequestCache )` from three.js r187. They set
+  the `priority` and `cache` of the `fetch()` requests of a loader, and the core loaders pass them to the loaders they use.
+- `TextureSource`, the name of `Source` from three.js r186: the same class, exported under both names (also from
+  `three/webgpu`). A source also has `isTextureSource`, besides `isSource`. Code written for r186 and later, such as
+  `three-gpu-pathtracer` 0.0.24 and later, imports it.
 
 ### 0.168.10008
 
