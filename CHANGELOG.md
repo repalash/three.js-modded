@@ -29,6 +29,11 @@ For each three.js revision, this file has:
   request and the blob request of `ImageLoader` for one url both got the first response). `load()` uses the
   `responseType`, `mimeType` and `useCache` of the loader when it is called; it read them after the asynchronous cache
   lookup.
+- `GLTFExporter` writes a GLB into one `ArrayBuffer` and copies each buffer once, instead of merging them through
+  `Blob`s and `FileReader`. A large export no longer holds several copies of the file, works past 2 GiB of blob
+  data (and past about 1 GiB in a private window, where blobs cannot go to disk), and an error now reaches `onError`
+  (`parseAsync` rejects): before, a failed read left the export waiting forever. An image read
+  (`processBufferViewImage`) and the data URL of a `.gltf` reject on a read error too.
 - `Object3D.drawnBy` and `Object3D.isDrawProxy`: an object whose `drawnBy` is set (to the batch or instanced mesh
   that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
   With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
@@ -196,6 +201,8 @@ For each three.js revision, this file has:
     error and is written with `source: null`.
   - The `userData` of animations goes to their `extras`. `sheen` is written from 0.001 (three.js: when not 0), and
     also to `extras.sheenFactor`.
+  - A GLB is written into one `ArrayBuffer` (no `Blob` or `FileReader`), and a failed image or data URL read rejects:
+    a large export holds fewer copies and fails with an error instead of never finishing.
 - `OrbitControls`
   - **Breaking** `autoPushTarget` and `autoPullTarget` (both `true` by default) move the target when zooming past
     `minDistance` or `maxDistance`, instead of stopping there.
