@@ -111,6 +111,7 @@ class ImageBitmapLoader extends Loader {
 			if ( onError ) onError( e );
 
 			Cache.remove( url );
+			Cache.remove( url, 'blob' );
 
 			scope.manager.itemError( url );
 			scope.manager.itemEnd( url );

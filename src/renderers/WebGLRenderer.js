@@ -519,6 +519,20 @@ class WebGLRenderer {
 
 		};
 
+		// three-modded: the sort functions given to setOpaqueSort and setTransparentSort ( null: the default ones ), so code
+		// that sets its own sort for a while can put back the one it found
+		this.getOpaqueSort = function () {
+
+			return _opaqueSort;
+
+		};
+
+		this.getTransparentSort = function () {
+
+			return _transparentSort;
+
+		};
+
 		// Clearing
 
 		this.getClearColor = function ( target ) {

@@ -17,6 +17,18 @@ For each three.js revision, this file has:
 
 ## Unreleased
 
+- `Cache`: an entry with a `type` (the responses of `FileLoader`, the blobs of `ImageLoader` and `ImageBitmapLoader`) is
+  kept under `<type>:<key>`, apart from the entry without a type (a decoded image or bitmap) and from the other types.
+  They all used the url before, so with `Cache.enabled` and no asynchronous cache behind `Cache`, a second load of an
+  image that was still loading could get its blob, `ImageLoader` threw on a url cached as text or an `ArrayBuffer`, and
+  `FileLoader` could return the data of another response type. The blob of an image that fails to decode is removed, so
+  the next load downloads it again.
+  **Breaking** `Cache.get( url )` without a type no longer returns the response of a `FileLoader`: pass its type
+  (`await Cache.get( url, 'text' )`). three.js r183 also moved it, to `file:<url>`.
+- `FileLoader`: requests for the same url are merged only when they have the same `responseType` and `mimeType` (a text
+  request and the blob request of `ImageLoader` for one url both got the first response). `load()` uses the
+  `responseType`, `mimeType` and `useCache` of the loader when it is called; it read them after the asynchronous cache
+  lookup.
 - `GLTFExporter` writes a GLB into one `ArrayBuffer` and copies each buffer once, instead of merging them through
   `Blob`s and `FileReader`. A large export no longer holds several copies of the file, works past 2 GiB of blob
   data (and past about 1 GiB in a private window, where blobs cannot go to disk), and an error now reaches `onError`
@@ -26,10 +38,18 @@ For each three.js revision, this file has:
   that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
   With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
   a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
+- **Breaking** `scene.background = 'environment'` turns with `scene.environmentRotation` for every environment. With an
+  equirectangular one (an HDR or EXR file), or a blurred background, only the light and the reflections turned and the
+  sky stayed. A scene that has such a rotation shows another part of its sky now, the one its reflections show. A texture
+  set as both `background` and `environment` is as before: `backgroundRotation` turns it.
+  `scene.userData.backgroundFollowsEnvironment = false` keeps the sky as it was.
 - `Object3D.proxiedSubtree`: an object whose whole subtree is drawn by proxies (every mesh in it has `drawnBy`, and no
   light or camera is in it) is not walked for the render lists or the shadow maps, unless
   `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
   draws. Not copied or saved.
+- `WebGLRenderer.getOpaqueSort()` and `getTransparentSort()`: the functions given to `setOpaqueSort()` and
+  `setTransparentSort()`, `null` for the default ones, so code that sets its own sort for a while (threepipe's
+  `TransmissionPlugin`) can put back the one an app set.
 
 ## r168
 
@@ -99,9 +119,9 @@ For each three.js revision, this file has:
 - The JSON of a material has `metadata.version` 4.6001.
 
 **Background**
-- `scene.background = 'environment'` shows `scene.environment`. A PMREM environment, or a cube one without
-  `backgroundBlurriness`, also takes `scene.environmentIntensity` and `scene.environmentRotation`; an equirectangular
-  one does not.
+- `scene.background = 'environment'` shows `scene.environment`, rotated by `scene.environmentRotation`. A PMREM
+  environment, or a cube one without `backgroundBlurriness`, also takes `scene.environmentIntensity`; an equirectangular
+  one does not. With `scene.userData.backgroundFollowsEnvironment = false`, only the first two are rotated.
 - For a 2D background texture: `scene.backgroundColor` multiplies it, or is the background when there is no texture, and
   `texture.userData.flipX` and `flipY` flip it.
 - `WebGLBackground.getPlaneMesh()`, `getBoxMesh()` and `getBoxMesh2()`.
@@ -131,7 +151,8 @@ For each three.js revision, this file has:
 
 **Loaders**
 - `Cache.get( key, type )` returns a promise when `type` is given, so an app can put an asynchronous cache behind
-  `Cache`.
+  `Cache`. `Cache.add( key, file, type )` and `Cache.remove( key, type )`: an entry with a `type` is kept under
+  `<type>:<key>`, apart from the entry without a type.
 - `FileLoader`:
   - `useCache` (default `true`). With `useCache = false` the loading manager is not told about the request
     (`itemStart` / `itemEnd` / `itemError`).

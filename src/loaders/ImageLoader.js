@@ -57,6 +57,8 @@ class ImageLoader extends Loader {
 
 			removeEventListeners();
 
+			Cache.remove( url, 'blob' ); // the next load downloads it again
+
 			if ( onError ) onError( event );
 
 			scope.manager.itemError( url );
@@ -114,7 +116,6 @@ class ImageLoader extends Loader {
 
 			}, onProgress, ( event )=>{
 
-				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
 				onImageError.call( image, event );
 
 			} );
