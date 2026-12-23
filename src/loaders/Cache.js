@@ -30,8 +30,9 @@ const Cache = {
 	 * @static
 	 * @param {string} key - The key to reference the cached file.
 	 * @param {Object} file -  The file to be cached.
+	 * @param {string} [type] - three-modded: the type of the file, a typed file is kept under `<type>:<key>`.
 	 */
-	add: function ( key, file ) {
+	add: function ( key, file, type ) {
 
 		if ( this.enabled === false ) return;
 
@@ -39,7 +40,7 @@ const Cache = {
 
 		// log( 'Cache', 'Adding key:', key );
 
-		this.files[ key ] = file;
+		this.files[ typedKey( key, type ) ] = file;
 
 	},
 
@@ -59,7 +60,9 @@ const Cache = {
 
 		// log( 'Cache', 'Checking key:', key );
 
-		return type ? Promise.resolve( this.files[ key ] ) : this.files[ key ];
+		const file = this.files[ typedKey( key, type ) ];
+
+		return type ? Promise.resolve( file ) : file;
 
 	},
 
@@ -68,10 +71,11 @@ const Cache = {
 	 *
 	 * @static
 	 * @param {string} key - The key to reference the cached file.
+	 * @param {string} [type] - three-modded: the type of the file.
 	 */
-	remove: function ( key ) {
+	remove: function ( key, type ) {
 
-		delete this.files[ key ];
+		delete this.files[ typedKey( key, type ) ];
 
 	},
 
@@ -87,6 +91,12 @@ const Cache = {
 	}
 
 };
+
+function typedKey( key, type ) {
+
+	return type ? `${ type }:${ key }` : key;
+
+}
 
 /**
  * Returns true if the given cache key contains the blob: scheme.

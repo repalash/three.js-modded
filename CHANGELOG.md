@@ -126,6 +126,21 @@ From three.js r183–r187, the changes most likely to need a change in an app (t
   longer multiply by the pixel ratio while a render target is set (#34460). `iridescenceThicknessRange` is
   `iridescenceThicknessMinimum` and `iridescenceThicknessMaximum` (#35039).
 
+### 0.187.10001-rc.2
+
+The changes of three-modded 0.168.10011 (its section below has the details) on three.js r187:
+- `Object3D.drawnBy`, `isDrawProxy` and `proxiedSubtree` (#34), `WebGLRenderer.getOpaqueSort()` and
+  `getTransparentSort()` (#37).
+- **Breaking** `Cache` keeps typed entries apart from the untyped one (`Cache.add( key, file, type )`), and `FileLoader`
+  merges only requests of the same response type (#33). The blob of an image is cached once the image decodes (#41).
+- `GLTFExporter` writes a GLB into one `ArrayBuffer`, and a failed read rejects (#38).
+- With `scene.background = 'environment'`, the background turns with `scene.environmentRotation` for every
+  environment, also a converted (equirectangular or blurred) one (#39).
+- `Rhino3dmLoader`: SubD objects load with rhino3dm 8.0.1, which takes one argument in
+  `Mesh.createFromSubDControlNet()`, and the worker reads files with rhino3dm 8.x and 9.x (#35). three.js r187's
+  `loader.subdivisionLevel` is the highest level: a file with too many SubD faces for the memory of rhino3dm gets a
+  lower one. The typed array transfer of three.js r187 is used where rhino3dm has it.
+
 ### 0.187.10001-rc.1
 
 The first release candidate of the r187 merge, under the npm dist-tag `three-r187`. It has the `USDLoader` UV fixes of
@@ -259,6 +274,14 @@ The first release candidate of the r177 merge, under the npm dist-tag `three-r17
 ### Changes over three.js r168
 
 **WebGLRenderer**
+- `Object3D.drawnBy` and `Object3D.isDrawProxy`: an object whose `drawnBy` is set (to the batch or instanced mesh
+  that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
+  With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
+  a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
+- `Object3D.proxiedSubtree`: an object whose whole subtree is drawn by proxies (every mesh in it has `drawnBy`, and no
+  light or camera is in it) is not walked for the render lists or the shadow maps, unless
+  `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
+  draws. Not copied or saved.
 - Parts of `render()` can be switched off in `renderer.userData`: `backgroundRender`, `shadowMapRender`, `sceneRender`,
   `opaqueRender` and `transparentRender` (`false` skips that part).
 - Transmission:
@@ -314,9 +337,9 @@ The first release candidate of the r177 merge, under the npm dist-tag `three-r17
 - The JSON of a material has `metadata.version` 4.6001.
 
 **Background**
-- `scene.background = 'environment'` shows `scene.environment`. A PMREM environment, or a cube one without
-  `backgroundBlurriness`, also takes `scene.environmentIntensity` and `scene.environmentRotation`; an equirectangular
-  one does not.
+- `scene.background = 'environment'` shows `scene.environment`, rotated by `scene.environmentRotation`. A PMREM
+  environment, or a cube one without `backgroundBlurriness`, also takes `scene.environmentIntensity`; an equirectangular
+  one does not. With `scene.userData.backgroundFollowsEnvironment = false`, only the first two are rotated.
 - For a 2D background texture: `scene.backgroundColor` multiplies it, or is the background when there is no texture, and
   `texture.userData.flipX` and `flipY` flip it.
 - `WebGLBackground.getPlaneMesh()`, `getBoxMesh()` and `getBoxMesh2()`.
@@ -346,7 +369,8 @@ The first release candidate of the r177 merge, under the npm dist-tag `three-r17
 
 **Loaders**
 - `Cache.get( key, type )` returns a promise when `type` is given, so an app can put an asynchronous cache behind
-  `Cache`.
+  `Cache`. `Cache.add( key, file, type )` and `Cache.remove( key, type )`: an entry with a `type` is kept under
+  `<type>:<key>`, apart from the entry without a type.
 - `FileLoader`:
   - `useCache` (default `true`). With `useCache = false` the loading manager is not told about the request
     (`itemStart` / `itemEnd` / `itemError`).
@@ -395,6 +419,8 @@ The first release candidate of the r177 merge, under the npm dist-tag `three-r17
     error and is written with `source: null`.
   - The `userData` of animations goes to their `extras`. `sheen` is written from 0.001 (three.js: when not 0), and
     also to `extras.sheenFactor`.
+  - A GLB is written into one `ArrayBuffer` (no `Blob` or `FileReader`), and a failed image or data URL read rejects:
+    a large export holds fewer copies and fails with an error instead of never finishing.
 - `OrbitControls`
   - **Breaking** `autoPushTarget` and `autoPullTarget` (both `true` by default) move the target when zooming past
     `minDistance` or `maxDistance`, instead of stopping there.
@@ -422,6 +448,9 @@ The first release candidate of the r177 merge, under the npm dist-tag `three-r17
     layer visibility and attributes. With several objects it stays a group, with a warning.
   - It keeps `userData.strings` and the geometry names, clears `warnings` after each load, and turns off mipmaps for
     its TextDot textures.
+  - It loads SubD objects with rhino3dm 8.0.1, and its worker runs with rhino3dm 8.x and 9.x.
+  - **Breaking** Its worker skips the mesh checks `isClosed`, `isOriented`, `isSolid`, `isManifold`, `isValid` and
+    `isValidWithLog`.
 - `DRACOLoader`, `KTX2Loader` and `Rhino3dmLoader` keep their worker code as a string, so it still works after the
   app is minified (`KTX2Loader.BasisWorker` is a string).
 - **Breaking** `KTX2Loader._createTexture()` is `createTexture()`.
@@ -431,6 +460,58 @@ The first release candidate of the r177 merge, under the npm dist-tag `three-r17
 - `RenderPass.render( ..., depthRenderBuffer )` renders with an external depth buffer, and does nothing without a scene
   or camera. `ShaderPass.useExistingRenderTarget`, and `ShaderPass` works without a read or write buffer.
 - `SVGRenderer` lights with the direction from a directional light to its target.
+
+### 0.168.10011
+
+- `Rhino3dmLoader` (3DM): SubD objects load with rhino3dm 8.0.1. `Mesh.createFromSubDControlNet()` gets a second
+  argument only from the builds that take one (8.4 to 8.35); 8.0.1 takes one and failed the whole file with "called
+  with 2 arguments".
+- `Rhino3dmLoader` (3DM): the SubD objects of a file are subdivided 3 times, as before, or less when all of them together
+  would have more than 500,000 faces. Each level has 4 times the faces, and a 23 MB file with 43 SubD objects ran out of
+  the 2 GB that rhino3dm can use.
+- `Rhino3dmLoader` (3DM): the worker runs with rhino3dm 8.x and 9.x (`setLibraryPath()` to either). 9.x made the
+  table and getter functions into properties and returns `{X,Y,Z}`, `{T0,T1}`, `{M00..M33}` and `{R,G,B,A}` values;
+  the worker reads both forms and gives the main thread the 8.x shapes: every field the loader reads is the same.
+  Some fields it does not read differ on 9.x (in `userData.settings`, `material.pbr` and an instance's `xform`). It uses
+  `Mesh.toThreejsBuffers()` when there is one (8.32 and later) in place of the deprecated `toThreejsJSON()`, so
+  the index is a `Uint32Array` there. On 9.x it deletes each object's geometry after use: without that the worker's
+  memory grew by about 15 MB per 3 MB file.
+- **Breaking** `Rhino3dmLoader` (3DM): the worker no longer reads `isClosed`, `isOriented`, `isSolid`, `isManifold`, `isValid` and
+  `isValidWithLog` into `userData.attributes.geometry`. The loader does not use them, and each walks the whole mesh: about 1 s on a
+  1M-vertex mesh.
+- `Cache`: an entry with a `type` (the responses of `FileLoader`, the blobs of `ImageLoader` and `ImageBitmapLoader`) is
+  kept under `<type>:<key>`, apart from the entry without a type (a decoded image or bitmap) and from the other types.
+  They all used the url before, so with `Cache.enabled` and no asynchronous cache behind `Cache`, a second load of an
+  image that was still loading could get its blob, `ImageLoader` threw on a url cached as text or an `ArrayBuffer`, and
+  `FileLoader` could return the data of another response type. The blob of an image is kept only
+  once the image decodes, so after a broken download the next load downloads it again.
+  **Breaking** `Cache.get( url )` without a type no longer returns the response of a `FileLoader`: pass its type
+  (`await Cache.get( url, 'text' )`). three.js r183 also moved it, to `file:<url>`.
+- `FileLoader`: requests for the same url are merged only when they have the same `responseType` and `mimeType` (a text
+  request and the blob request of `ImageLoader` for one url both got the first response). `load()` uses the
+  `responseType`, `mimeType` and `useCache` of the loader when it is called; it read them after the asynchronous cache
+  lookup.
+- `GLTFExporter` writes a GLB into one `ArrayBuffer` and copies each buffer once, instead of merging them through
+  `Blob`s and `FileReader`. A large export no longer holds several copies of the file, works past 2 GiB of blob
+  data (and past about 1 GiB in a private window, where blobs cannot go to disk), and an error now reaches `onError`
+  (`parseAsync` rejects): before, a failed read left the export waiting forever. An image read
+  (`processBufferViewImage`) and the data URL of a `.gltf` reject on a read error too.
+- `Object3D.drawnBy` and `Object3D.isDrawProxy`: an object whose `drawnBy` is set (to the batch or instanced mesh
+  that draws it) is left out of the render lists and the shadow maps of `WebGLRenderer`; its children are still drawn.
+  With `renderer.userData.drawProxiedObjects = true` it is drawn, and the objects with `isDrawProxy` are left out (for
+  a pass that needs the objects themselves, such as GPU picking). Neither is copied by `copy()` or saved by `toJSON()`.
+- **Breaking** `scene.background = 'environment'` turns with `scene.environmentRotation` for every environment. With an
+  equirectangular one (an HDR or EXR file), or a blurred background, only the light and the reflections turned and the
+  sky stayed. A scene that has such a rotation shows another part of its sky now, the one its reflections show. A texture
+  set as both `background` and `environment` is as before: `backgroundRotation` turns it.
+  `scene.userData.backgroundFollowsEnvironment = false` keeps the sky as it was.
+- `Object3D.proxiedSubtree`: an object whose whole subtree is drawn by proxies (every mesh in it has `drawnBy`, and no
+  light or camera is in it) is not walked for the render lists or the shadow maps, unless
+  `renderer.userData.drawProxiedObjects` is set: with tens of thousands of batched objects, the walks cost more than the
+  draws. Not copied or saved.
+- `WebGLRenderer.getOpaqueSort()` and `getTransparentSort()`: the functions given to `setOpaqueSort()` and
+  `setTransparentSort()`, `null` for the default ones, so code that sets its own sort for a while (threepipe's
+  `TransmissionPlugin`) can put back the one an app set.
 
 ### 0.168.10010
 

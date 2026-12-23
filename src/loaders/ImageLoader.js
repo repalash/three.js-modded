@@ -91,10 +91,13 @@ class ImageLoader extends Loader {
 		}
 
 		const image = createElementNS( 'img' );
+		let downloaded; // the blob to keep in the cache once it decodes
 
 		function onImageLoad() {
 
 			removeEventListeners();
+
+			if ( downloaded !== undefined ) Cache.add( url, downloaded, 'blob' );
 
 			if ( onLoad ) onLoad( this );
 
@@ -118,6 +121,8 @@ class ImageLoader extends Loader {
 		function onImageError( event ) {
 
 			removeEventListeners();
+
+			Cache.remove( url, 'blob' ); // the next load downloads it again
 
 			if ( onError ) onError( event );
 
@@ -190,12 +195,11 @@ class ImageLoader extends Loader {
 					if ( url.endsWith( '.svg' ) || url.startsWith( 'data:image/svg' ) )
 						blob = new Blob( [ blob ], { type: 'image/svg+xml' } ); // hack for now. todo: blob SHOULD have the type from the content type in the response header or the mime type in the file name // https://github.com/whatwg/fetch/issues/540
 
-				Cache.add( url, blob, 'blob' );
+				downloaded = blob;
 				image.src = URL.createObjectURL( blob );
 
 			}, onProgress, ( event )=>{
 
-				// a failed download: drop the cached image, run the waiting callbacks and end the manager item, as a failed decode does
 				onImageError.call( image, event );
 
 			} );

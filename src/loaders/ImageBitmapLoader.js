@@ -172,18 +172,21 @@ class ImageBitmapLoader extends Loader {
 		fetchOptions.cache = this.cache;
 		fetchOptions.signal = ( typeof AbortSignal.any === 'function' ) ? AbortSignal.any( [ this._abortController.signal, this.manager.abortController.signal ] ) : this._abortController.signal;
 
+		let downloaded; // the blob to keep in the cache once it decodes
+
 		const promise = fetch( url, fetchOptions ).then( function ( res ) {
 
 			return res.blob();
 
 		} ).then( function ( blob ) {
 
-			Cache.add( url, blob, 'blob' );
+			downloaded = blob;
 
 			return createImageBitmap( blob, Object.assign( {}, scope.options, { colorSpaceConversion: 'none' } ) );
 
 		} ).then( function ( imageBitmap ) {
 
+			Cache.add( url, downloaded, 'blob' );
 			Cache.add( `image-bitmap:${url}`, imageBitmap );
 
 			if ( onLoad ) onLoad( imageBitmap );
@@ -199,6 +202,7 @@ class ImageBitmapLoader extends Loader {
 			_errorMap.set( promise, e );
 
 			Cache.remove( `image-bitmap:${url}` );
+			Cache.remove( url, 'blob' );
 
 			scope.manager.itemError( url );
 			scope.manager.itemEnd( url );

@@ -1411,6 +1411,10 @@ function WebGLBackground( renderer, environments, state, objects, alpha, premult
 		const background = getBackground( scene );
 
 		const isEnvironment = background && background === scene.environment;
+
+		// 'environment' turns with the environment also when getBackground() converted it ( equirectangular, or blurred ), unless
+		// scene.userData.backgroundFollowsEnvironment is false
+		const rotatesWithEnvironment = isEnvironment || ( scene.background === 'environment' && scene.userData.backgroundFollowsEnvironment !== false );
 		const backgroundColor = scene.isScene && scene.backgroundColor !== undefined ? scene.backgroundColor : null;
 
 		if ( background && background.isCubeTexture ) {
@@ -1468,6 +1472,10 @@ function WebGLBackground( renderer, environments, state, objects, alpha, premult
 			if ( isEnvironment ) {
 
 				boxMesh.material.uniforms.backgroundIntensity.value *= scene.environmentIntensity;
+
+			}
+
+			if ( rotatesWithEnvironment ) {
 
 				// the environment rotation as WebGLMaterials applies it to envMapRotation, after the background rotation
 				// and before the flip of cube maps that are not render targets
@@ -9503,9 +9511,16 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		if ( object.visible === false ) return;
 
+		// three-modded: a subtree that proxies draw whole is not walked (Object3D.proxiedSubtree)
+		if ( object.proxiedSubtree === true && renderer.userData.drawProxiedObjects !== true ) return;
+
 		const visible = object.layers.test( layers );
 
-		if ( visible && ( object.isMesh || object.isLine || object.isPoints ) ) {
+		// three-modded: an object drawn by a proxy casts its shadow through the proxy (see Object3D.drawnBy)
+		const proxied = renderer.userData.drawProxiedObjects === true;
+		const skipDraw = object.drawnBy ? ! proxied : object.isDrawProxy === true && proxied;
+
+		if ( visible && ! skipDraw && ( object.isMesh || object.isLine || object.isPoints ) ) {
 
 			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
 
@@ -16907,6 +16922,20 @@ class WebGLRenderer {
 
 		};
 
+		// three-modded: the sort functions given to setOpaqueSort and setTransparentSort ( null: the default ones ), so code
+		// that sets its own sort for a while can put back the one it found
+		this.getOpaqueSort = function () {
+
+			return _opaqueSort;
+
+		};
+
+		this.getTransparentSort = function () {
+
+			return _transparentSort;
+
+		};
+
 		// Clearing
 
 		/**
@@ -17901,11 +17930,24 @@ class WebGLRenderer {
 
 		};
 
+		// three-modded: an object drawn by a proxy (object.drawnBy) is left out, or with userData.drawProxiedObjects the
+		// proxy (object.isDrawProxy) is left out and the object drawn
+		function isDrawSkipped( object ) {
+
+			if ( object.drawnBy ) return _this.userData.drawProxiedObjects !== true;
+			return object.isDrawProxy === true && _this.userData.drawProxiedObjects === true;
+
+		}
+
 		function projectObject( object, camera, groupOrder, sortObjects ) {
 
 			if ( object.visible === false ) return;
 
+			// three-modded: a subtree that proxies draw whole is not walked (Object3D.proxiedSubtree)
+			if ( object.proxiedSubtree === true && _this.userData.drawProxiedObjects !== true ) return;
+
 			const visible = object.layers.test( camera.layers );
+			const skipDraw = visible && isDrawSkipped( object );
 
 			if ( visible ) {
 
@@ -17931,7 +17973,7 @@ class WebGLRenderer {
 
 					const frustum = camera.isArrayCamera ? _frustumArray : _frustum;
 
-					if ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) {
+					if ( ! skipDraw && ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) ) {
 
 						if ( sortObjects ) {
 
@@ -17955,7 +17997,7 @@ class WebGLRenderer {
 
 					const frustum = camera.isArrayCamera ? _frustumArray : _frustum;
 
-					if ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) {
+					if ( ! skipDraw && ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) ) {
 
 						const geometry = objects.update( object );
 						const material = object.material;

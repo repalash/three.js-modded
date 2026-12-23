@@ -497,6 +497,25 @@ function getPaddedBufferSize( bufferSize ) {
 }
 
 /**
+ * Reads a Blob as a data: URL. Rejects when the Blob cannot be read.
+ *
+ * @param {Blob} blob
+ * @returns {Promise<string>}
+ */
+function readAsDataURL( blob ) {
+
+	return new Promise( function ( resolve, reject ) {
+
+		const reader = new FileReader();
+		reader.onload = () => resolve( reader.result );
+		reader.onerror = () => reject( reader.error );
+		reader.readAsDataURL( blob );
+
+	} );
+
+}
+
+/**
  * Returns a buffer aligned to 4-byte boundary.
  *
  * @private
@@ -678,8 +697,9 @@ class GLTFWriter {
 		const extensionsUsed = writer.extensionsUsed;
 		const extensionsRequired = writer.extensionsRequired;
 
-		// Merge buffers.
-		const blob = new Blob( buffers, { type: 'application/octet-stream' } );
+		// Length of the merged buffers.
+		let buffersByteLength = 0;
+		for ( const buffer of buffers ) buffersByteLength += buffer.byteLength;
 
 		// Declare extensions.
 		const extensionsUsedList = Object.keys( extensionsUsed );
@@ -689,7 +709,7 @@ class GLTFWriter {
 		if ( extensionsRequiredList.length > 0 ) json.extensionsRequired = extensionsRequiredList;
 
 		// Update bytelength of the single buffer.
-		if ( json.buffers && json.buffers.length > 0 ) json.buffers[ 0 ].byteLength = blob.size;
+		if ( json.buffers && json.buffers.length > 0 ) json.buffers[ 0 ].byteLength = buffersByteLength;
 
 		if ( options.copyright ) json.asset.copyright = options.copyright;
 
@@ -697,63 +717,56 @@ class GLTFWriter {
 
 			// https://github.com/KhronosGroup/glTF/blob/master/specification/2.0/README.md#glb-file-format-specification
 
-			const reader = new FileReader();
-			reader.readAsArrayBuffer( blob );
-			reader.onloadend = function () {
+			// The GLB is written into one ArrayBuffer, and each buffer is copied once. Merging them through Blobs and
+			// FileReader held several copies of the file, failed for files over 2 GiB (about 1 GiB in a private
+			// window, where blobs cannot go to disk) and, with no FileReader error handling, then never called
+			// onDone or onError.
+			const jsonChunk = getPaddedArrayBuffer( stringToArrayBuffer( JSON.stringify( json ) ), 0x20 );
+			const binaryChunkByteLength = getPaddedBufferSize( buffersByteLength );
+			const totalByteLength = GLB_HEADER_BYTES
+				+ GLB_CHUNK_PREFIX_BYTES + jsonChunk.byteLength
+				+ GLB_CHUNK_PREFIX_BYTES + binaryChunkByteLength;
 
-				// Binary chunk.
-				const binaryChunk = getPaddedArrayBuffer( reader.result );
-				const binaryChunkPrefix = new DataView( new ArrayBuffer( GLB_CHUNK_PREFIX_BYTES ) );
-				binaryChunkPrefix.setUint32( 0, binaryChunk.byteLength, true );
-				binaryChunkPrefix.setUint32( 4, GLB_CHUNK_TYPE_BIN, true );
+			const glb = new ArrayBuffer( totalByteLength );
+			const glbView = new DataView( glb );
+			const glbBytes = new Uint8Array( glb );
 
-				// JSON chunk.
-				const jsonChunk = getPaddedArrayBuffer( stringToArrayBuffer( JSON.stringify( json ) ), 0x20 );
-				const jsonChunkPrefix = new DataView( new ArrayBuffer( GLB_CHUNK_PREFIX_BYTES ) );
-				jsonChunkPrefix.setUint32( 0, jsonChunk.byteLength, true );
-				jsonChunkPrefix.setUint32( 4, GLB_CHUNK_TYPE_JSON, true );
+			// GLB header.
+			glbView.setUint32( 0, GLB_HEADER_MAGIC, true );
+			glbView.setUint32( 4, GLB_VERSION, true );
+			glbView.setUint32( 8, totalByteLength, true );
+			let offset = GLB_HEADER_BYTES;
 
-				// GLB header.
-				const header = new ArrayBuffer( GLB_HEADER_BYTES );
-				const headerView = new DataView( header );
-				headerView.setUint32( 0, GLB_HEADER_MAGIC, true );
-				headerView.setUint32( 4, GLB_VERSION, true );
-				const totalByteLength = GLB_HEADER_BYTES
-					+ jsonChunkPrefix.byteLength + jsonChunk.byteLength
-					+ binaryChunkPrefix.byteLength + binaryChunk.byteLength;
-				headerView.setUint32( 8, totalByteLength, true );
+			// JSON chunk.
+			glbView.setUint32( offset, jsonChunk.byteLength, true );
+			glbView.setUint32( offset + 4, GLB_CHUNK_TYPE_JSON, true );
+			offset += GLB_CHUNK_PREFIX_BYTES;
+			glbBytes.set( new Uint8Array( jsonChunk ), offset );
+			offset += jsonChunk.byteLength;
 
-				const glbBlob = new Blob( [
-					header,
-					jsonChunkPrefix,
-					jsonChunk,
-					binaryChunkPrefix,
-					binaryChunk
-				], { type: 'application/octet-stream' } );
+			// Binary chunk. Its padding stays zero, as the new ArrayBuffer is.
+			glbView.setUint32( offset, binaryChunkByteLength, true );
+			glbView.setUint32( offset + 4, GLB_CHUNK_TYPE_BIN, true );
+			offset += GLB_CHUNK_PREFIX_BYTES;
 
-				const glbReader = new FileReader();
-				glbReader.readAsArrayBuffer( glbBlob );
-				glbReader.onloadend = function () {
+			for ( const buffer of buffers ) {
 
-					onDone( glbReader.result );
+				// a buffer can also be a view, such as an image's Uint8Array: copy its bytes, as a Blob did
+				const bytes = ArrayBuffer.isView( buffer ) ? new Uint8Array( buffer.buffer, buffer.byteOffset, buffer.byteLength ) : new Uint8Array( buffer );
+				glbBytes.set( bytes, offset );
+				offset += bytes.byteLength;
 
-				};
+			}
 
-			};
+			onDone( glb );
 
 		} else {
 
 			if ( json.buffers && json.buffers.length > 0 ) {
 
-				const reader = new FileReader();
-				reader.readAsDataURL( blob );
-				reader.onloadend = function () {
-
-					const base64data = reader.result;
-					json.buffers[ 0 ].uri = base64data;
-					onDone( json );
-
-				};
+				const blob = new Blob( buffers, { type: 'application/octet-stream' } );
+				json.buffers[ 0 ].uri = await readAsDataURL( blob );
+				onDone( json );
 
 			} else {
 
@@ -1305,24 +1318,19 @@ class GLTFWriter {
 
 		if ( ! json.bufferViews ) json.bufferViews = [];
 
-		return new Promise( function ( resolve ) {
+		// arrayBuffer() rejects when the blob cannot be read, so the export fails instead of waiting forever.
+		return blob.arrayBuffer().then( function ( result ) {
 
-			const reader = new FileReader();
-			reader.readAsArrayBuffer( blob );
-			reader.onloadend = function () {
+			const buffer = getPaddedArrayBuffer( result );
 
-				const buffer = getPaddedArrayBuffer( reader.result );
-
-				const bufferViewDef = {
-					buffer: writer.processBuffer( buffer ),
-					byteOffset: writer.byteOffset,
-					byteLength: buffer.byteLength
-				};
-
-				writer.byteOffset += buffer.byteLength;
-				resolve( json.bufferViews.push( bufferViewDef ) - 1 );
-
+			const bufferViewDef = {
+				buffer: writer.processBuffer( buffer ),
+				byteOffset: writer.byteOffset,
+				byteLength: buffer.byteLength
 			};
+
+			writer.byteOffset += buffer.byteLength;
+			return json.bufferViews.push( bufferViewDef ) - 1;
 
 		} );
 

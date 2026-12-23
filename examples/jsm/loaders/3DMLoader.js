@@ -121,7 +121,7 @@ class Rhino3dmLoader extends Loader {
 
 	/**
 	 * Sets the number of global subdivisions applied to SubD objects before they are
-	 * meshed for display. The default is `3`. Large models with many SubD objects may
+	 * meshed for display. The default is `3`, and it is lowered for a file with too many SubD faces for the memory of rhino3dm. Large models with many SubD objects may
 	 * benefit from a lower value to keep vertex counts manageable.
 	 *
 	 * @param {number} level - The subdivision level.
@@ -1159,6 +1159,18 @@ function Rhino3dmWorker() {
 	let libraryConfig;
 	let rhino;
 	let taskID;
+	const SUBD_MAX_FACES = 500000;
+	let subdLevel; // of the file that is decoded, set by its first SubD object
+	// 8.x/9.x compat: 9.x made table/getter functions into properties, value types into {X,Y,Z}/{T0,T1}/{M00..}/{R,G,B,A}
+	const T = ( o, n ) => ( typeof o[ n ] === 'function' ? o[ n ]() : o[ n ] );
+	const items = ( t ) => { if ( ! t ) return []; if ( typeof t[ Symbol.iterator ] === 'function' ) return [ ...t ]; const a = []; for ( let i = 0; i < t.count; i ++ ) a.push( t.get( i ) ); return a; };
+	const P = ( p ) => ( Array.isArray( p ) ? p : [ p.X, p.Y, p.Z ] );
+	const D = ( d ) => ( Array.isArray( d ) ? d : [ d.T0, d.T1 ] );
+	const X = ( x ) => ( typeof x.toFloatArray === 'function' ? x.toFloatArray( true ) : [ x.M00, x.M01, x.M02, x.M03, x.M10, x.M11, x.M12, x.M13, x.M20, x.M21, x.M22, x.M23, x.M30, x.M31, x.M32, x.M33 ] );
+	const C = ( c ) => ( c && c.R !== undefined ? { r: c.R, g: c.G, b: c.B, a: c.A } : c );
+	const ID = ( a ) => ( a.id !== undefined ? a.id : a.objectId );
+	// 9.x value types back to the 8.x shapes the main-thread loader reads
+	const V = ( v ) => { if ( v && typeof v === 'object' ) { if ( 'X' in v && 'Y' in v ) return 'Z' in v ? [ v.X, v.Y, v.Z ] : [ v.X, v.Y ]; if ( 'T0' in v ) return [ v.T0, v.T1 ]; if ( 'R' in v && 'A' in v ) return { r: v.R, g: v.G, b: v.B, a: v.A }; } return v; };
 
 	onmessage = function ( e ) {
 
@@ -1269,6 +1281,8 @@ function Rhino3dmWorker() {
 
 	function decodeObjects( rhino, buffer, subdivisionLevel ) {
 
+		subdLevel = undefined;
+
 		const arr = new Uint8Array( buffer );
 		const doc = rhino.File3dm.fromByteArray( arr );
 
@@ -1282,12 +1296,7 @@ function Rhino3dmWorker() {
 
 		//Handle objects
 
-		const objs = doc.objects();
-		const cnt = objs.count;
-
-		for ( let i = 0; i < cnt; i ++ ) {
-
-			const _object = objs.get( i );
+		for ( const _object of items( T( doc, 'objects' ) ) ) {
 
 			const object = extractObjectData( _object, doc, subdivisionLevel );
 
@@ -1303,9 +1312,7 @@ function Rhino3dmWorker() {
 
 		// Handle instance definitions
 
-		for ( let i = 0; i < doc.instanceDefinitions().count; i ++ ) {
-
-			const idef = doc.instanceDefinitions().get( i );
+		for ( const idef of items( T( doc, 'instanceDefinitions' ) ) ) {
 			const idefAttributes = extractProperties( idef );
 			idefAttributes.objectIds = idef.getObjectIds();
 
@@ -1347,9 +1354,7 @@ function Rhino3dmWorker() {
 			rhino.TextureType.PBR_Displacement
 		];
 
-		for ( let i = 0; i < doc.materials().count; i ++ ) {
-
-			const _material = doc.materials().get( i );
+		for ( const _material of items( T( doc, 'materials' ) ) ) {
 
 			const material = extractProperties( _material );
 
@@ -1357,12 +1362,14 @@ function Rhino3dmWorker() {
 
 			textures.push( ...extractTextures( _material, textureTypes, doc ) );
 
-			material.pbrSupported = _material.physicallyBased().supported;
+			const _pbr = T( _material, 'physicallyBased' );
+			material.pbrSupported = !! _pbr && _pbr.supported !== false;
 
 			if ( material.pbrSupported ) {
 
 				textures.push( ...extractTextures( _material, pbrTextureTypes, doc ) );
-				material.pbr = extractProperties( _material.physicallyBased() );
+				material.pbr = extractProperties( _pbr );
+				material.pbr.baseColor = C( _pbr.baseColor ); material.pbr.emission = C( _pbr.emission );
 
 			}
 
@@ -1376,10 +1383,9 @@ function Rhino3dmWorker() {
 
 		// Handle layers
 
-		for ( let i = 0; i < doc.layers().count; i ++ ) {
-
-			const _layer = doc.layers().get( i );
+		for ( const _layer of items( T( doc, 'layers' ) ) ) {
 			const layer = extractProperties( _layer );
+			if ( layer.visible === undefined ) { layer.visible = _layer.isVisible; layer.locked = _layer.isLocked; layer.expanded = _layer.isExpanded; }
 
 			layers.push( layer );
 
@@ -1389,9 +1395,7 @@ function Rhino3dmWorker() {
 
 		// Handle views
 
-		for ( let i = 0; i < doc.views().count; i ++ ) {
-
-			const _view = doc.views().get( i );
+		for ( const _view of items( T( doc, 'views' ) ) ) {
 			const view = extractProperties( _view );
 
 			views.push( view );
@@ -1402,9 +1406,7 @@ function Rhino3dmWorker() {
 
 		// Handle named views
 
-		for ( let i = 0; i < doc.namedViews().count; i ++ ) {
-
-			const _namedView = doc.namedViews().get( i );
+		for ( const _namedView of items( T( doc, 'namedViews' ) ) ) {
 			const namedView = extractProperties( _namedView );
 
 			namedViews.push( namedView );
@@ -1415,9 +1417,7 @@ function Rhino3dmWorker() {
 
 		// Handle groups
 
-		for ( let i = 0; i < doc.groups().count; i ++ ) {
-
-			const _group = doc.groups().get( i );
+		for ( const _group of items( doc.allGroups || doc.groups() ) ) {
 			const group = extractProperties( _group );
 
 			groups.push( group );
@@ -1428,7 +1428,7 @@ function Rhino3dmWorker() {
 
 		// Handle settings
 
-		const settings = extractProperties( doc.settings() );
+		const settings = extractProperties( T( doc, 'settings' ) );
 
 		//TODO: Handle other document stuff like dimstyles, instance definitions, bitmaps etc.
 
@@ -1439,26 +1439,25 @@ function Rhino3dmWorker() {
 		// Handle strings
 		// Note: doc.strings().documentUserTextCount() counts any doc.strings defined in a section
 
-		const strings_count = doc.strings().count;
+		const _strings = T( doc, 'strings' );
+		const strings_count = _strings.count;
 
 		for ( let i = 0; i < strings_count; i ++ ) {
 
-			strings.push( doc.strings().get( i ) );
+			strings.push( _strings.get ? _strings.get( i ) : [ _strings.getKey( i ), _strings.getValue( i ) ] );
 
 		}
 
 		// Handle Render Environments for Material Environment
 
 		// get the id of the active render environment skylight, which we'll use for environment texture
-		const reflectionId = doc.settings().renderSettings().renderEnvironments.reflectionId;
-
-		const rc = doc.renderContent();
+		const _rs = T( T( doc, 'settings' ), 'renderSettings' );
+		const reflectionId = _rs.renderEnvironments ? _rs.renderEnvironments.reflectionId : _rs.renderEnvironmentId( rhino.RenderSettingsEnvironmentUsage.Reflection, rhino.RenderSettingsEnvironmentPurpose.Standard );
+		const rc = doc.renderContent ? items( doc.renderContent() ) : items( doc.renderEnvironments );
 
 		let renderEnvironment = null;
 
-		for ( let i = 0; i < rc.count; i ++ ) {
-
-			const content = rc.get( i );
+		for ( const content of rc ) {
 
 			switch ( content.kind ) {
 
@@ -1470,11 +1469,11 @@ function Rhino3dmWorker() {
 					if ( id !== reflectionId ) break;
 
 					const renderTexture = content.findChild( 'texture' );
-					const fileName = renderTexture.fileName;
+					const fileName = renderTexture && ( renderTexture.fileName || renderTexture.getParameter( 'filename' ) );
 
-					for ( let j = 0; j < doc.embeddedFiles().count; j ++ ) {
+					for ( const _ef of items( T( doc, 'embeddedFiles' ) ) ) {
 
-						const _fileName = doc.embeddedFiles().get( j ).fileName;
+						const _fileName = _ef.fileName || _ef.filename;
 
 						if ( fileName === _fileName ) {
 
@@ -1495,35 +1494,35 @@ function Rhino3dmWorker() {
 		// Handle Render Settings
 
 		const renderSettings = {
-			ambientLight: doc.settings().renderSettings().ambientLight,
-			backgroundColorTop: doc.settings().renderSettings().backgroundColorTop,
-			backgroundColorBottom: doc.settings().renderSettings().backgroundColorBottom,
-			useHiddenLights: doc.settings().renderSettings().useHiddenLights,
-			depthCue: doc.settings().renderSettings().depthCue,
-			flatShade: doc.settings().renderSettings().flatShade,
-			renderBackFaces: doc.settings().renderSettings().renderBackFaces,
-			renderPoints: doc.settings().renderSettings().renderPoints,
-			renderCurves: doc.settings().renderSettings().renderCurves,
-			renderIsoParams: doc.settings().renderSettings().renderIsoParams,
-			renderMeshEdges: doc.settings().renderSettings().renderMeshEdges,
-			renderAnnotations: doc.settings().renderSettings().renderAnnotations,
-			useViewportSize: doc.settings().renderSettings().useViewportSize,
-			scaleBackgroundToFit: doc.settings().renderSettings().scaleBackgroundToFit,
-			transparentBackground: doc.settings().renderSettings().transparentBackground,
-			imageDpi: doc.settings().renderSettings().imageDpi,
-			shadowMapLevel: doc.settings().renderSettings().shadowMapLevel,
-			namedView: doc.settings().renderSettings().namedView,
-			snapShot: doc.settings().renderSettings().snapShot,
-			specificViewport: doc.settings().renderSettings().specificViewport,
-			groundPlane: extractProperties( doc.settings().renderSettings().groundPlane ),
-			safeFrame: extractProperties( doc.settings().renderSettings().safeFrame ),
-			dithering: extractProperties( doc.settings().renderSettings().dithering ),
-			skylight: extractProperties( doc.settings().renderSettings().skylight ),
-			linearWorkflow: extractProperties( doc.settings().renderSettings().linearWorkflow ),
-			renderChannels: extractProperties( doc.settings().renderSettings().renderChannels ),
-			sun: extractProperties( doc.settings().renderSettings().sun ),
-			renderEnvironments: extractProperties( doc.settings().renderSettings().renderEnvironments ),
-			postEffects: extractProperties( doc.settings().renderSettings().postEffects ),
+			ambientLight: C( _rs.ambientLight ),
+			backgroundColorTop: _rs.backgroundColorTop,
+			backgroundColorBottom: _rs.backgroundColorBottom,
+			useHiddenLights: _rs.useHiddenLights,
+			depthCue: _rs.depthCue,
+			flatShade: _rs.flatShade,
+			renderBackFaces: _rs.renderBackFaces ?? _rs.renderBackfaces,
+			renderPoints: _rs.renderPoints,
+			renderCurves: _rs.renderCurves,
+			renderIsoParams: _rs.renderIsoParams ?? _rs.renderIsoparams,
+			renderMeshEdges: _rs.renderMeshEdges,
+			renderAnnotations: _rs.renderAnnotations,
+			useViewportSize: _rs.useViewportSize,
+			scaleBackgroundToFit: _rs.scaleBackgroundToFit,
+			transparentBackground: _rs.transparentBackground,
+			imageDpi: _rs.imageDpi,
+			shadowMapLevel: _rs.shadowMapLevel ?? _rs.shadowmapLevel,
+			namedView: _rs.namedView,
+			snapShot: _rs.snapShot,
+			specificViewport: _rs.specificViewport,
+			groundPlane: extractProperties( _rs.groundPlane ),
+			safeFrame: extractProperties( _rs.safeFrame ),
+			dithering: extractProperties( _rs.dithering ),
+			skylight: extractProperties( _rs.skylight ),
+			linearWorkflow: extractProperties( _rs.linearWorkflow ),
+			renderChannels: extractProperties( _rs.renderChannels ),
+			sun: extractProperties( _rs.sun ),
+			renderEnvironments: extractProperties( _rs.renderEnvironments ),
+			postEffects: extractProperties( _rs.postEffects ),
 
 		};
 
@@ -1562,10 +1561,10 @@ function Rhino3dmWorker() {
 
 		const image = d.getEmbeddedFileAsBase64( t.fileName );
 
-		texture.wrapU = t.wrapU;
-		texture.wrapV = t.wrapV;
-		texture.wrapW = t.wrapW;
-		const uvw = t.uvwTransform.toFloatArray( true );
+		texture.wrapU = t.wrapU && t.wrapU.value !== undefined ? t.wrapU.value : t.wrapU;
+		texture.wrapV = t.wrapV && t.wrapV.value !== undefined ? t.wrapV.value : t.wrapV;
+		texture.wrapW = t.wrapW && t.wrapW.value !== undefined ? t.wrapW.value : t.wrapW;
+		const uvw = X( t.uvwTransform );
 
 		texture.repeat = [ uvw[ 0 ], uvw[ 5 ] ];
 
@@ -1592,8 +1591,8 @@ function Rhino3dmWorker() {
 
 	function extractObjectData( object, doc, subdivisionLevel ) {
 
-		const _geometry = object.geometry();
-		const _attributes = object.attributes();
+		const _geometry = T( object, 'geometry' );
+		const _attributes = T( object, 'attributes' );
 		let objectType = _geometry.objectType;
 		let geometry, attributes, position, data, mesh;
 
@@ -1632,7 +1631,7 @@ function Rhino3dmWorker() {
 
 			case rhino.ObjectType.Point:
 
-				const pt = _geometry.location;
+				const pt = P( _geometry.location );
 
 				position = {};
 				const color = {};
@@ -1643,7 +1642,7 @@ function Rhino3dmWorker() {
 				position.type = 'Float32Array';
 				position.array = [ pt[ 0 ], pt[ 1 ], pt[ 2 ] ];
 
-				const _color = _attributes.drawColor( doc );
+				const _color = C( _attributes.drawColor( doc ) );
 
 				color.itemSize = 3;
 				color.type = 'Float32Array';
@@ -1666,7 +1665,7 @@ function Rhino3dmWorker() {
 
 			case rhino.ObjectType.Brep:
 
-				const faces = _geometry.faces();
+				const faces = T( _geometry, 'faces' );
 				mesh = new rhino.Mesh();
 
 				for ( let faceIndex = 0; faceIndex < faces.count; faceIndex ++ ) {
@@ -1685,7 +1684,7 @@ function Rhino3dmWorker() {
 
 				}
 
-				if ( mesh.faces().count > 0 ) {
+				if ( T( mesh, 'faces' ).count > 0 ) {
 
 					mesh.compact();
 					geometry = meshToThreejs( mesh );
@@ -1725,7 +1724,7 @@ function Rhino3dmWorker() {
 					self.postMessage( { type: 'warning', id: taskID, data: {
 						message: \`THREE.3DMLoader: No conversion exists for \${objectType.constructor.name} \${geometry.lightStyle.name}\`,
 						type: 'no conversion',
-						guid: _attributes.id
+						guid: ID( _attributes )
 					}
 
 					} );
@@ -1738,15 +1737,16 @@ function Rhino3dmWorker() {
 
 				geometry = extractProperties( _geometry );
 				geometry.xform = extractProperties( _geometry.xform );
-				geometry.xform.array = _geometry.xform.toFloatArray( true );
+				geometry.xform.array = X( _geometry.xform );
 
 				break;
 
 			case rhino.ObjectType.SubD:
 
 				// TODO: precalculate resulting vertices and faces and warn on excessive results
-				_geometry.subdivide( subdivisionLevel );
-				mesh = rhino.Mesh.createFromSubDControlNet( _geometry, false );
+				if ( subdLevel === undefined ) subdLevel = getSubDLevel( doc, subdivisionLevel );
+				if ( subdLevel > 0 ) _geometry.subdivide( subdLevel );
+				mesh = controlNetMesh( _geometry );
 				if ( mesh ) {
 
 					geometry = meshToThreejs( mesh );
@@ -1767,7 +1767,7 @@ function Rhino3dmWorker() {
 				self.postMessage( { type: 'warning', id: taskID, data: {
 					message: \`THREE.3DMLoader: Conversion not implemented for \${objectType.constructor.name}\`,
 					type: 'not implemented',
-					guid: _attributes.id
+					guid: ID( _attributes )
 				}
 
 				} );
@@ -1780,6 +1780,7 @@ function Rhino3dmWorker() {
 
 			attributes = extractProperties( _attributes );
 			attributes.geometry = extractProperties( _geometry );
+			attributes.id = ID( _attributes );
 
 			if ( _attributes.groupCount > 0 ) {
 
@@ -1799,22 +1800,24 @@ function Rhino3dmWorker() {
 
 			}
 
-			if ( _attributes.decals().count > 0 ) {
+			if ( T( _attributes, 'decals' ).count > 0 ) {
 
 				self.postMessage( { type: 'warning', id: taskID, data: {
 					message: 'THREE.3DMLoader: No conversion exists for the decals associated with this object.',
 					type: 'no conversion',
-					guid: _attributes.id
+					guid: ID( _attributes )
 				}
 
 				} );
 
 			}
 
-			attributes.drawColor = _attributes.drawColor( doc );
+			attributes.drawColor = C( _attributes.drawColor( doc ) );
 
 			objectType = objectType.constructor.name;
 			objectType = objectType.substring( 11, objectType.length );
+
+			_geometry.delete(); _attributes.delete(); // 9.x: the wrappers hold wasm memory until deleted
 
 			return { geometry, attributes, objectType };
 
@@ -1823,22 +1826,71 @@ function Rhino3dmWorker() {
 			self.postMessage( { type: 'warning', id: taskID, data: {
 				message: \`THREE.3DMLoader: \${objectType.constructor.name} has no associated mesh geometry.\`,
 				type: 'missing mesh',
-				guid: _attributes.id
+				guid: ID( _attributes )
 			}
 
 			} );
+
+			_geometry.delete(); _attributes.delete();
 
 		}
 
 	}
 
-	function extractProperties( object ) {
+	// 8.0.1 and 9.x take ( subd ), 8.4 to 8.35 take ( subd, includeTextureCoordinates ) and some of them refuse one argument
+	function controlNetMesh( subd ) {
+
+		return rhino.Mesh.createFromSubDControlNet.length > 1 ? rhino.Mesh.createFromSubDControlNet( subd, false ) : rhino.Mesh.createFromSubDControlNet( subd );
+
+	}
+
+	// The subdivision level of the SubD objects of a file. Each level has 4 times the faces: maxLevel (loader.subdivisionLevel) for most files, and less when
+	// all of them together would pass SUBD_MAX_FACES, as the 2 GB of rhino3dm run out at about 2M faces and the worker crashes.
+	function getSubDLevel( doc, maxLevel ) {
+
+		let faces = 0;
+
+		for ( const object of items( T( doc, 'objects' ) ) ) {
+
+			const geometry = T( object, 'geometry' );
+
+			if ( geometry.objectType === rhino.ObjectType.SubD ) {
+
+				const mesh = controlNetMesh( geometry );
+
+				if ( mesh ) {
+
+					faces += T( mesh, 'faces' ).count;
+					mesh.delete();
+
+				}
+
+			}
+
+			geometry.delete();
+			object.delete();
+
+		}
+
+		let level = maxLevel;
+		while ( level > 0 && faces * Math.pow( 4, level ) > SUBD_MAX_FACES ) level --;
+		return level;
+
+	}
+
+	const SKIP = new Set( [ 'isClosed', 'isOriented', 'isSolid', 'isManifold', 'isValid', 'isValidWithLog' ] ); // whole-mesh topology checks: ~1 s on a 1M-vertex mesh, never read
+
+	function extractProperties( object, depth = 0 ) {
 
 		const result = {};
+		if ( depth > 4 ) return result;
 
 		for ( const property in object ) {
 
-			const value = object[ property ];
+			if ( SKIP.has( property ) ) continue; // whole-mesh topology checks: ~1 s on a 1M-vertex mesh
+			let value;
+			try { value = V( object[ property ] ); } catch ( e ) { continue; } // 9.x getters can throw
+			if ( value && typeof value === 'object' && typeof value[ Symbol.iterator ] === 'function' && ! Array.isArray( value ) ) continue; // 9.x collections (faces, edges...) cycle
 
 			if ( typeof value !== 'function' ) {
 
@@ -1848,7 +1900,7 @@ function Rhino3dmWorker() {
 
 				} else if ( typeof value === 'object' && value !== null ) {
 
-					result[ property ] = extractProperties( value );
+					result[ property ] = extractProperties( value, depth + 1 );
 
 				} else {
 
@@ -1876,7 +1928,7 @@ function Rhino3dmWorker() {
 
 		if ( curve instanceof rhino.LineCurve ) {
 
-			return [ curve.pointAtStart, curve.pointAtEnd ];
+			return [ P( curve.pointAtStart ), P( curve.pointAtEnd ) ];
 
 		}
 
@@ -1885,7 +1937,7 @@ function Rhino3dmWorker() {
 			pointCount = curve.pointCount;
 			for ( let i = 0; i < pointCount; i ++ ) {
 
-				rc.push( curve.point( i ) );
+				rc.push( P( curve.point( i ) ) );
 
 			}
 
@@ -1920,21 +1972,22 @@ function Rhino3dmWorker() {
 
 		if ( curve instanceof rhino.NurbsCurve && curve.degree === 1 ) {
 
-			const pLine = curve.tryGetPolyline();
+			let pLine = curve.tryGetPolyline();
+			if ( Array.isArray( pLine ) ) pLine = pLine[ 1 ]; // 9.x: [ok, polyline]
 
 			for ( let i = 0; i < pLine.count; i ++ ) {
 
-				rc.push( pLine.get( i ) );
+				rc.push( P( pLine.get( i ) ) );
 
 			}
 
-			pLine.delete();
+			if ( pLine.delete ) pLine.delete();
 
 			return rc;
 
 		}
 
-		const domain = curve.domain;
+		const domain = D( curve.domain );
 		const divisions = pointCount - 1.0;
 
 		for ( let j = 0; j < pointCount; j ++ ) {
@@ -1948,8 +2001,8 @@ function Rhino3dmWorker() {
 
 			}
 
-			const tan = curve.tangentAt( t );
-			const prevTan = curve.tangentAt( ts.slice( - 1 )[ 0 ] );
+			const tan = P( curve.tangentAt( t ) );
+			const prevTan = P( curve.tangentAt( ts.slice( - 1 )[ 0 ] ) );
 
 			// Duplicated from THREE.Vector3
 			// How to pass imports to worker?
@@ -1978,7 +2031,7 @@ function Rhino3dmWorker() {
 
 		}
 
-		rc = ts.map( t => curve.pointAt( t ) );
+		rc = ts.map( t => P( curve.pointAt( t ) ) );
 		return rc;
 
 	}
