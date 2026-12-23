@@ -42566,15 +42566,26 @@ function getSceneBackground( scene ) {
 
 }
 
-// three-modded: whether the background also takes environmentRotation and environmentIntensity. As in WebGLBackground, when
-// it draws the environment texture itself: a cube map that is not blurred ( or is a PMREM already ). An equirectangular
-// environment is converted to another texture there, and has the background settings only.
+// three-modded: whether the background also takes environmentIntensity ( and environmentRotation ). As in WebGLBackground,
+// when it draws the environment texture itself: a cube map that is not blurred ( or is a PMREM already ). An
+// equirectangular environment is converted to another texture there, and has the background intensity only.
 function isEnvironmentBackground( scene ) {
 
 	const background = getSceneBackground( scene );
 
 	return Boolean( background ) && background === scene.environment && background.isCubeTexture === true &&
 		( ! ( scene.backgroundBlurriness > 0 ) || background.isPMREMTexture === true ) &&
+		! ( scene.backgroundNode && scene.backgroundNode.isNode );
+
+}
+
+// three-modded: whether the background turns with environmentRotation. As in WebGLBackground, 'environment' does so for every
+// environment, also an equirectangular or blurred one, unless scene.userData.backgroundFollowsEnvironment is false.
+function rotatesWithEnvironment( scene ) {
+
+	if ( isEnvironmentBackground( scene ) ) return true;
+
+	return scene.background === 'environment' && scene.userData.backgroundFollowsEnvironment !== false &&
 		! ( scene.backgroundNode && scene.backgroundNode.isNode );
 
 }
@@ -42610,7 +42621,7 @@ const backgroundRotation = /*@__PURE__*/ uniform( new Matrix4() ).setGroup( rend
 		// note: since the matrix is orthonormal, we can use the more-efficient transpose() in lieu of invert()
 		_m1.makeRotationFromEuler( scene.backgroundRotation ).transpose();
 
-		if ( isEnvironmentBackground( scene ) ) {
+		if ( rotatesWithEnvironment( scene ) ) {
 
 			// after the background rotation, as WebGLBackground
 			_m1.premultiply( _m2.makeRotationFromEuler( scene.environmentRotation ).transpose() );

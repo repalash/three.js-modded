@@ -45032,6 +45032,7 @@ const Cache = {
 function typedKey( key, type ) {
 
 	return type ? `${ type }:${ key }` : key;
+
 }
 
 /**

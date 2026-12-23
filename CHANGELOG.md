@@ -65,7 +65,7 @@ And:
 - `USDLoader`: without a `texCoord2f`, `st` or `UVMap` primvar, the UVs come from a `float2[]` primvar with a value per
   point or per face-vertex, and `primvars:UVMap` uses its own `:indices`, not `primvars:st:indices` (as 0.168.10010).
 - `WebGPURenderer` has the background options of `WebGLRenderer`: `scene.background = 'environment'` (with
-  `environmentRotation` and `environmentIntensity` for a cube map, as in WebGL), `scene.backgroundColor` as the fill or
+  `environmentRotation`, and `environmentIntensity` for a cube map, as in WebGL), `scene.backgroundColor` as the fill or
   the tint of a 2D background, and its `userData.flipX` / `flipY`, applied after the texture matrix.
 
 `USDLoader`, with USDC support, and `Loader.setPriority()` / `setCache()` are three.js r187's own now, and the editor
@@ -134,12 +134,15 @@ The changes of three-modded 0.168.10011 (its section below has the details) on t
 - **Breaking** `Cache` keeps typed entries apart from the untyped one (`Cache.add( key, file, type )`), and `FileLoader`
   merges only requests of the same response type (#33). The blob of an image is cached once the image decodes (#41).
 - `GLTFExporter` writes a GLB into one `ArrayBuffer`, and a failed read rejects (#38).
-- With `scene.background = 'environment'`, the background turns with `scene.environmentRotation` for every
-  environment, also a converted (equirectangular or blurred) one (#39).
+- **Breaking** With `scene.background = 'environment'`, the background turns with `scene.environmentRotation` for every
+  environment, also a converted (equirectangular or blurred) one (#39), in `WebGPURenderer` too.
+  `scene.userData.backgroundFollowsEnvironment = false` keeps the sky as it was.
 - `Rhino3dmLoader`: SubD objects load with rhino3dm 8.0.1, which takes one argument in
   `Mesh.createFromSubDControlNet()`, and the worker reads files with rhino3dm 8.x and 9.x (#35). three.js r187's
   `loader.subdivisionLevel` is the highest level: a file with too many SubD faces for the memory of rhino3dm gets a
-  lower one. The typed array transfer of three.js r187 is used where rhino3dm has it.
+  lower one. The typed array transfer of three.js r187 is used where rhino3dm has it. **Breaking** The worker no longer
+  reads `isClosed`, `isOriented`, `isSolid`, `isManifold`, `isValid` and `isValidWithLog` into
+  `userData.attributes.geometry`.
 
 ### 0.187.10001-rc.1
 
