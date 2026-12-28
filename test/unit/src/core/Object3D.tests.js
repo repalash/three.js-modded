@@ -449,6 +449,17 @@ export default QUnit.module( 'Core', () => {
 				assert.deepEqual( at( leaf ), [ 122, 0, 0 ], 'invalidated: a static object in a static one' );
 				assert.strictEqual( counter.walks, 0, 'invalidated: the other static subtrees are not walked' );
 
+				// through an object that is not static, in a static one and above one
+				const top = inner.parent;
+				leaf.position.x = 4;
+				top.invalidateMatrixWorld();
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 124, 0, 0 ], 'invalidated: the static objects in an object that is not static' );
+				leaf.position.x = 2;
+				scene.invalidateMatrixWorld();
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 122, 0, 0 ], 'invalidated: from the scene' );
+
 				const alone = make( 1, true );
 				alone.updateMatrixWorld();
 				alone.position.x = 4;

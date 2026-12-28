@@ -45,6 +45,23 @@ function _walkStaticAncestors( object ) {
 
 }
 
+// three-modded: marks the outermost static objects in the subtree of an object that is not static (each passes it on to
+// the ones in it, see _staticMarked). Done in the call, updateMatrixWorld() has no test for it on every object
+function _markStaticDescendants( object ) {
+
+	const children = object.children;
+
+	for ( let i = 0, l = children.length; i < l; i ++ ) {
+
+		const child = children[ i ];
+
+		if ( child.matrixWorldStatic === true ) child.matrixWorldNeedsUpdate = true;
+		else _markStaticDescendants( child );
+
+	}
+
+}
+
 class Object3D extends EventDispatcher {
 
 	constructor() {
@@ -722,6 +739,7 @@ class Object3D extends EventDispatcher {
 
 		this.matrixWorldNeedsUpdate = true;
 		_walkStaticAncestors( this );
+		if ( this.matrixWorldStatic !== true ) _markStaticDescendants( this );
 
 	}
 
