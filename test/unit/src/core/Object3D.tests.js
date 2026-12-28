@@ -329,6 +329,121 @@ export default QUnit.module( 'Core', () => {
 
 		} );
 
+		// three-modded
+		QUnit.test( 'matrixWorldStatic: no parent, children added, nested', ( assert ) => {
+
+			const at = ( object ) => object.matrixWorld.elements.slice( 12, 15 );
+			const make = ( x, isStatic, ...children ) => {
+
+				const object = new Object3D();
+				object.position.x = x;
+				object.matrixWorldStatic = isStatic;
+				if ( children.length ) object.add( ...children );
+				return object;
+
+			};
+
+			// counts the walks of an object
+			const count = ( object ) => {
+
+				const update = object.updateMatrixWorld;
+				const counter = { walks: 0 };
+				object.updateMatrixWorld = function ( force ) {
+
+					counter.walks ++;
+					return update.call( this, force );
+
+				};
+
+				return counter;
+
+			};
+
+			// a static object without a parent (a static scene) is computed once
+			{
+
+				const child = make( 2, false );
+				const root = make( 1, true );
+				root.children.push( child ); // without the mark of add()
+				child.parent = root;
+				root.updateMatrixWorld();
+				assert.deepEqual( [ at( root ), at( child ) ], [[ 1, 0, 0 ], [ 3, 0, 0 ]], 'no parent: computed the first time' );
+				const counter = count( child );
+				root.updateMatrixWorld();
+				assert.strictEqual( counter.walks, 0, 'no parent: not walked again' );
+
+			}
+
+			// a child added in a static subtree, at any depth
+			{
+
+				const group = make( 1, false );
+				const inner = make( 10, true, group );
+				const sibling = make( 0, true, make( 5, false ) );
+				const outer = make( 100, true, inner, sibling );
+				const scene = make( 0, false, outer );
+				scene.updateMatrixWorld();
+				const counter = count( sibling.children[ 0 ] );
+				const child = make( 4, false );
+				group.add( child );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( child ), [ 115, 0, 0 ], 'an added child is computed' );
+				assert.strictEqual( counter.walks, 0, 'the other static subtrees are not walked for it' );
+				const counterChild = count( child );
+				scene.updateMatrixWorld();
+				assert.strictEqual( counterChild.walks, 0, 'and not again' );
+
+			}
+
+			// a mark on the outer one updates the static ones in it
+			{
+
+				const leaf = make( 1, false );
+				const inner = make( 10, true, leaf );
+				const outer = make( 100, true, make( 0, false, inner ) );
+				const other = make( 1000, true, make( 1, false ) );
+				const scene = make( 0, false, outer, other );
+				scene.updateMatrixWorld();
+				leaf.position.x = 2;
+				other.children[ 0 ].position.x = 2;
+				outer.matrixWorldNeedsUpdate = true;
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 112, 0, 0 ], 'nested: marked through the outer one' );
+				assert.deepEqual( at( other.children[ 0 ] ), [ 1001, 0, 0 ], 'a static object next to it is not' );
+				const counter = count( leaf );
+				scene.updateMatrixWorld();
+				assert.strictEqual( counter.walks, 0, 'nested: not again' );
+
+				// reading a world position marks nothing
+				const position = leaf.getWorldPosition( new Vector3() );
+				assert.strictEqual( position.x, 112, 'getWorldPosition' );
+				scene.updateMatrixWorld();
+				assert.strictEqual( counter.walks, 0, 'getWorldPosition() in it does not walk it' );
+
+				// but a static object moved without a mark, then read, is updated with its subtree
+				outer.position.x = 200;
+				leaf.getWorldPosition( position );
+				assert.strictEqual( position.x, 212, 'getWorldPosition after a move' );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 212, 0, 0 ], 'moved' );
+
+				// an error while it is walked does not leave the mark on
+				leaf.updateMatrixWorld = () => {
+
+					throw new Error( 'walk' );
+
+				};
+
+				outer.matrixWorldNeedsUpdate = true;
+				assert.throws( () => scene.updateMatrixWorld(), /walk/ );
+				const counterOther = count( other.children[ 0 ] );
+				other.updateMatrixWorld();
+				assert.strictEqual( counterOther.walks, 0, 'after an error, others are not marked' );
+
+			}
+
+		} );
+
 		// STATIC
 		QUnit.test( 'DEFAULT_UP', ( assert ) => {
 

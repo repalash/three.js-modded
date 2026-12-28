@@ -28,6 +28,11 @@ const _removedEvent = { type: 'removed' };
 const _childaddedEvent = { type: 'childadded', child: null };
 const _childremovedEvent = { type: 'childremoved', child: null };
 
+// three-modded, matrixWorldStatic: the parent matrix of an object without a parent, and whether updateMatrixWorld() is
+// inside a static subtree that was marked (matrixWorldNeedsUpdate): the static subtrees in it are updated too
+const _identity = /*@__PURE__*/ new Matrix4();
+let _staticMarked = false;
+
 class Object3D extends EventDispatcher {
 
 	constructor() {
@@ -106,10 +111,10 @@ class Object3D extends EventDispatcher {
 		this.matrixWorldNeedsUpdate = false;
 
 		// three-modded: the transforms in this subtree do not change by themselves. updateMatrixWorld() does not walk it
-		// (no updateMatrix(), no world matrices) unless the parent's world matrix is not the one it was last computed
-		// from, or its own matrixWorldNeedsUpdate is set (add() sets it). After moving something in it, call
-		// updateMatrixWorld() on that object, or set matrixWorldNeedsUpdate on this one (the whole subtree).
-		// Copied and saved.
+		// (no updateMatrix(), no world matrices) unless it was not computed yet, the parent's world matrix is not the one
+		// it was last computed from, an object was added in it, or its own matrixWorldNeedsUpdate is set. After moving
+		// something in it, call updateMatrixWorld() on that object, or set matrixWorldNeedsUpdate on this one: the whole
+		// subtree, with the static ones in it. Copied and saved.
 		this.matrixWorldStatic = false;
 
 		this.layers = new Layers();
@@ -370,6 +375,13 @@ class Object3D extends EventDispatcher {
 			// three-modded: a new parent: the world matrix is computed in the next updateMatrixWorld (matrixWorldStatic)
 			object.matrixWorldNeedsUpdate = true;
 
+			// and the static subtrees it is in are walked, to get to it
+			for ( let ancestor = this; ancestor !== null; ancestor = ancestor.parent ) {
+
+				if ( ancestor.matrixWorldStatic === true ) ancestor._staticChildAdded = true;
+
+			}
+
 			object.dispatchEvent( _addedEvent );
 
 			_childaddedEvent.child = object;
@@ -618,18 +630,21 @@ class Object3D extends EventDispatcher {
 
 	updateMatrixWorld( force ) {
 
-		// three-modded: a static subtree is walked only when it was marked, or its parent's world matrix changed (force
-		// alone does not say: every object with matrixAutoUpdate passes it on, every frame)
+		// three-modded: a static subtree is walked only when it was marked or added to, or its parent's world matrix
+		// changed (force alone does not say: every object with matrixAutoUpdate passes it on, every frame)
+		let marked = false;
+
 		if ( this.matrixWorldStatic === true ) {
 
-			if ( this.matrixWorldNeedsUpdate !== true && ( this.parent === null || ( this._staticParentMatrixWorld !== undefined && this._staticParentMatrixWorld.equals( this.parent.matrixWorld ) ) ) ) return;
+			const parentMatrixWorld = this.parent !== null ? this.parent.matrixWorld : _identity;
+			marked = this.matrixWorldNeedsUpdate === true;
 
-			if ( this.parent !== null ) {
+			if ( marked === false && _staticMarked === false && this._staticChildAdded !== true &&
+				this._staticParentMatrixWorld !== undefined && this._staticParentMatrixWorld.equals( parentMatrixWorld ) ) return;
 
-				if ( this._staticParentMatrixWorld === undefined ) this._staticParentMatrixWorld = new Matrix4();
-				this._staticParentMatrixWorld.copy( this.parent.matrixWorld );
-
-			}
+			if ( this._staticParentMatrixWorld === undefined ) this._staticParentMatrixWorld = new Matrix4();
+			this._staticParentMatrixWorld.copy( parentMatrixWorld );
+			this._staticChildAdded = false;
 
 			force = true;
 
@@ -663,6 +678,26 @@ class Object3D extends EventDispatcher {
 
 		const children = this.children;
 
+		if ( marked === true && _staticMarked === false ) {
+
+			// three-modded: the static subtrees in this one are updated too
+
+			_staticMarked = true;
+
+			try {
+
+				for ( let i = 0, l = children.length; i < l; i ++ ) children[ i ].updateMatrixWorld( force );
+
+			} finally {
+
+				_staticMarked = false;
+
+			}
+
+			return;
+
+		}
+
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 
 			const child = children[ i ];
@@ -683,7 +718,18 @@ class Object3D extends EventDispatcher {
 
 		}
 
-		if ( this.matrixAutoUpdate ) this.updateMatrix();
+		if ( this.matrixAutoUpdate ) {
+
+			// three-modded: a static object whose transform did not change is not marked by this (getWorldPosition() and
+			// the like of an object in it): the next updateMatrixWorld() would walk its subtree
+			const unmarked = this.matrixWorldStatic === true && this.matrixWorldNeedsUpdate === false;
+			if ( unmarked === true ) _m1.copy( this.matrix );
+
+			this.updateMatrix();
+
+			if ( unmarked === true && _m1.equals( this.matrix ) ) this.matrixWorldNeedsUpdate = false;
+
+		}
 
 		if ( this.matrixWorldAutoUpdate === true ) {
 

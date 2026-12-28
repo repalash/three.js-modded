@@ -18,9 +18,10 @@ For each three.js revision, this file has:
 ## Unreleased
 
 - `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
-  not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or its own
-  `matrixWorldNeedsUpdate` is set; `add()` sets `matrixWorldNeedsUpdate`. After moving something in it, call
-  `updateMatrixWorld()` on that object, or set `matrixWorldNeedsUpdate` on the static object. A world of 200,000
+  not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed, an object was added
+  in it, or its own `matrixWorldNeedsUpdate` is set (`add()` sets it on the added object). After moving something in it,
+  call `updateMatrixWorld()` on that object, or set `matrixWorldNeedsUpdate` on the static object: its whole subtree is
+  updated, with the static ones in it. A world of 200,000
   placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and saved.
 
 ## r168
@@ -112,9 +113,10 @@ For each three.js revision, this file has:
 
 **Core**
 - `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
-  not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or its own
-  `matrixWorldNeedsUpdate` is set; `add()` sets `matrixWorldNeedsUpdate`. After moving something in it, call
-  `updateMatrixWorld()` on that object, or set `matrixWorldNeedsUpdate` on the static object. A world of 200,000
+  not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed, an object was added
+  in it, or its own `matrixWorldNeedsUpdate` is set (`add()` sets it on the added object). After moving something in it,
+  call `updateMatrixWorld()` on that object, or set `matrixWorldNeedsUpdate` on the static object: its whole subtree is
+  updated, with the static ones in it. A world of 200,000
   placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and saved.
 - `Object3D` dispatches `beforeRender` and `afterRender` events from `onBeforeRender()` and `onAfterRender()`.
 - `Object3D.copy()` keeps textures and objects in `userData` by reference, in place of a JSON copy that fails on them.
