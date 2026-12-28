@@ -17,6 +17,12 @@ For each three.js revision, this file has:
 
 ## Unreleased
 
+- `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
+  not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or something in it was
+  invalidated: call `invalidateMatrixWorld()` (new) on an object after moving it, the static one or any in it; `add()`
+  does it. A world of 200,000 placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and
+  saved.
+
 ## r168
 
 ### Changes over three.js r168
@@ -105,6 +111,11 @@ For each three.js revision, this file has:
 - Render targets apply changed texture parameters (for example `generateMipmaps`) when `texture.needsUpdate` is set.
 
 **Core**
+- `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
+  not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or something in it was
+  invalidated: call `invalidateMatrixWorld()` (new) on an object after moving it, the static one or any in it; `add()`
+  does it. A world of 200,000 placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and
+  saved.
 - `Object3D` dispatches `beforeRender` and `afterRender` events from `onBeforeRender()` and `onAfterRender()`.
 - `Object3D.copy()` keeps textures and objects in `userData` by reference, in place of a JSON copy that fails on them.
 - `AnimationClip.userData`, kept in `clone()` and `toJSON()`.

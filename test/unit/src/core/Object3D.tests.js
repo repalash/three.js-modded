@@ -258,6 +258,341 @@ export default QUnit.module( 'Core', () => {
 
 		} );
 
+		// three-modded
+		QUnit.test( 'matrixWorldStatic', ( assert ) => {
+
+			const scene = new Object3D();
+			const parent = new Object3D();
+			const root = new Object3D();
+			const child = new Object3D();
+			root.matrixWorldStatic = true;
+			root.position.set( 1, 0, 0 );
+			child.position.set( 0, 2, 0 );
+			scene.add( parent );
+			parent.add( root );
+			root.add( child );
+			assert.strictEqual( new Object3D().matrixWorldStatic, false, 'false by default' );
+
+			scene.updateMatrixWorld();
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 1, 2, 0 ], 'computed once after add()' );
+
+			// moved without a mark: not walked
+			root.position.x = 5;
+			child.position.y = 7;
+			let walked = 0;
+			const childUpdate = child.updateMatrixWorld;
+			child.updateMatrixWorld = function ( force ) {
+
+				walked ++;
+				return childUpdate.call( this, force );
+
+			};
+
+			scene.updateMatrixWorld();
+			scene.updateMatrixWorld( true );
+			assert.strictEqual( walked, 0, 'the subtree is not walked, forced or not, while the parent stays' );
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 1, 2, 0 ], 'world matrices kept' );
+
+			// marked: the whole subtree
+			root.matrixWorldNeedsUpdate = true;
+			scene.updateMatrixWorld();
+			assert.strictEqual( walked, 1, 'walked once when marked' );
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 5, 7, 0 ], 'marked: updated' );
+			scene.updateMatrixWorld();
+			assert.strictEqual( walked, 1, 'and not again' );
+
+			// the parent moves: the subtree follows
+			parent.position.z = 3;
+			scene.updateMatrixWorld();
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 5, 7, 3 ], 'follows its parent' );
+			scene.updateMatrixWorld();
+			assert.strictEqual( walked, 2, 'walked once for the move' );
+
+			// an object in it updated by itself
+			child.position.y = 9;
+			child.updateMatrixWorld();
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 5, 9, 3 ], 'updateMatrixWorld() on an object in it' );
+
+			// a new parent: computed again
+			const other = new Object3D();
+			other.position.set( 0, 0, 10 );
+			scene.add( other );
+			scene.updateMatrixWorld();
+			other.add( root );
+			scene.updateMatrixWorld();
+			assert.deepEqual( child.matrixWorld.elements.slice( 12, 15 ), [ 5, 9, 10 ], 'reparented: computed' );
+
+			const copy = root.clone();
+			assert.strictEqual( copy.matrixWorldStatic, true, 'copied' );
+			assert.strictEqual( root.toJSON().object.matrixWorldStatic, true, 'saved' );
+			assert.notOk( 'matrixWorldStatic' in new Object3D().toJSON().object, 'not saved when false' );
+
+		} );
+
+		// three-modded
+		QUnit.test( 'matrixWorldStatic: no parent, children added, nested', ( assert ) => {
+
+			const at = ( object ) => object.matrixWorld.elements.slice( 12, 15 );
+			const make = ( x, isStatic, ...children ) => {
+
+				const object = new Object3D();
+				object.position.x = x;
+				object.matrixWorldStatic = isStatic;
+				if ( children.length ) object.add( ...children );
+				return object;
+
+			};
+
+			// counts the walks of an object
+			const count = ( object ) => {
+
+				const update = object.updateMatrixWorld;
+				const counter = { walks: 0 };
+				object.updateMatrixWorld = function ( force ) {
+
+					counter.walks ++;
+					return update.call( this, force );
+
+				};
+
+				return counter;
+
+			};
+
+			// a static object without a parent (a static scene) is computed once
+			{
+
+				const child = make( 2, false );
+				const root = make( 1, true );
+				root.children.push( child ); // without the mark of add()
+				child.parent = root;
+				root.updateMatrixWorld();
+				assert.deepEqual( [ at( root ), at( child ) ], [[ 1, 0, 0 ], [ 3, 0, 0 ]], 'no parent: computed the first time' );
+				const counter = count( child );
+				root.updateMatrixWorld();
+				assert.strictEqual( counter.walks, 0, 'no parent: not walked again' );
+
+			}
+
+			// a child added in a static subtree, at any depth
+			{
+
+				const group = make( 1, false );
+				const inner = make( 10, true, group );
+				const sibling = make( 0, true, make( 5, false ) );
+				const outer = make( 100, true, inner, sibling );
+				const scene = make( 0, false, outer );
+				scene.updateMatrixWorld();
+				const counter = count( sibling.children[ 0 ] );
+				const child = make( 4, false );
+				group.add( child );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( child ), [ 115, 0, 0 ], 'an added child is computed' );
+				assert.strictEqual( counter.walks, 0, 'the other static subtrees are not walked for it' );
+				const counterChild = count( child );
+				scene.updateMatrixWorld();
+				assert.strictEqual( counterChild.walks, 0, 'and not again' );
+
+			}
+
+			// attach() from and to static objects keeps the world transform
+			{
+
+				const child = make( 2, false );
+				const from = make( 10, true, child );
+				const to = make( 20, true );
+				const scene = make( 0, false, from, to );
+				scene.updateMatrixWorld();
+				to.attach( child );
+				assert.deepEqual( at( child ), [ 12, 0, 0 ], 'attach(): same world position' );
+				scene.updateMatrixWorld();
+				assert.deepEqual( [ at( child ), child.position.x ], [[ 12, 0, 0 ], - 8 ], 'attach(): and after an update' );
+
+			}
+
+			// read while the parent is moved for a moment: computed again when it is back
+			for ( const matrixAutoUpdate of [ true, false ] ) {
+
+				const leaf = make( 1, false );
+				const root = make( 5, true, leaf );
+				const parent = make( 0, false, root );
+				const scene = make( 0, false, parent );
+				scene.updateMatrixWorld();
+				root.matrixAutoUpdate = matrixAutoUpdate;
+				parent.position.x = 10;
+				assert.strictEqual( leaf.getWorldPosition( new Vector3() ).x, 16, 'read while moved' );
+				parent.position.x = 0;
+				scene.updateMatrixWorld();
+				assert.deepEqual( [ at( root ), at( leaf ) ], [[ 5, 0, 0 ], [ 6, 0, 0 ]], 'and back, matrixAutoUpdate ' + matrixAutoUpdate );
+
+			}
+
+			// invalidateMatrixWorld() on a moved object, at any depth, static or not
+			{
+
+				const leaf = make( 1, false );
+				const inner = make( 10, true, leaf );
+				const sibling = make( 0, true, make( 1, false ) );
+				const outer = make( 100, true, make( 0, false, inner ), sibling );
+				const scene = make( 0, false, outer );
+				scene.updateMatrixWorld();
+				const counter = count( sibling.children[ 0 ] );
+
+				leaf.position.x = 2;
+				leaf.invalidateMatrixWorld();
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 112, 0, 0 ], 'invalidated: an object in nested static ones' );
+
+				inner.position.x = 20;
+				inner.invalidateMatrixWorld();
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 122, 0, 0 ], 'invalidated: a static object in a static one' );
+				assert.strictEqual( counter.walks, 0, 'invalidated: the other static subtrees are not walked' );
+
+				// through an object that is not static, in a static one and above one
+				const top = inner.parent;
+				leaf.position.x = 4;
+				top.invalidateMatrixWorld();
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 124, 0, 0 ], 'invalidated: the static objects in an object that is not static' );
+				leaf.position.x = 2;
+				scene.invalidateMatrixWorld();
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 122, 0, 0 ], 'invalidated: from the scene' );
+
+				const alone = make( 1, true );
+				alone.updateMatrixWorld();
+				alone.position.x = 4;
+				alone.invalidateMatrixWorld();
+				alone.updateMatrixWorld();
+				assert.deepEqual( at( alone ), [ 4, 0, 0 ], 'invalidated: a static object without a parent' );
+
+				// moved to another parent before the update
+				const group = inner.parent;
+				leaf.position.x = 3;
+				leaf.invalidateMatrixWorld();
+				scene.add( group );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 23, 0, 0 ], 'invalidated, then moved out' );
+
+			}
+
+			// add() without static objects is as in three.js: a world matrix set by hand is kept
+			{
+
+				const scene = make( 0, false );
+				const child = make( 0, false );
+				scene.matrixAutoUpdate = child.matrixAutoUpdate = false;
+				child.matrixWorld.makeTranslation( 5, 0, 0 );
+				scene.add( child );
+				assert.strictEqual( child.matrixWorldNeedsUpdate, false, 'add(): not marked' );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( child ), [ 5, 0, 0 ], 'add(): matrixWorld set by hand is kept' );
+
+			}
+
+			// add() of an object of another copy of three.js, which has no invalidateMatrixWorld()
+			{
+
+				const child = make( 2, false );
+				child.invalidateMatrixWorld = undefined;
+				delete child.matrixWorldStatic;
+				const root = make( 10, true );
+				root.updateMatrixWorld();
+				root.add( child );
+				root.updateMatrixWorld();
+				assert.deepEqual( at( child ), [ 12, 0, 0 ], 'add(): an object of another three.js copy' );
+
+			}
+
+			// a static object moved while it had no parent
+			{
+
+				const root = make( 1, true, make( 1, false ) );
+				const scene = make( 0, false, root );
+				scene.updateMatrixWorld();
+				scene.remove( root );
+				root.position.x = 7;
+				scene.add( root );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( root.children[ 0 ] ), [ 8, 0, 0 ], 'add(): a static object moved while removed' );
+
+				// in a group that is not static, in a static one
+				const group = make( 0, false, root );
+				const outer = make( 10, true, group );
+				scene.add( outer );
+				scene.updateMatrixWorld();
+				outer.remove( group );
+				root.position.x = 4;
+				outer.add( group );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( root.children[ 0 ] ), [ 15, 0, 0 ], 'add(): a static object in the added one, moved while removed' );
+
+			}
+
+			// copy() into a static object that was computed: its own parent's transform
+			{
+
+				const source = make( 10, true );
+				const scene = make( 100, false, source );
+				scene.updateMatrixWorld();
+				const target = make( 1, true );
+				target.updateMatrixWorld();
+				target.copy( source );
+				target.updateMatrixWorld();
+				assert.deepEqual( at( target ), [ 10, 0, 0 ], 'copy(): computed again' );
+
+			}
+
+			// a mark on the outer one updates the static ones in it
+			{
+
+				const leaf = make( 1, false );
+				const inner = make( 10, true, leaf );
+				const outer = make( 100, true, make( 0, false, inner ) );
+				const other = make( 1000, true, make( 1, false ) );
+				const scene = make( 0, false, outer, other );
+				scene.updateMatrixWorld();
+				leaf.position.x = 2;
+				other.children[ 0 ].position.x = 2;
+				outer.matrixWorldNeedsUpdate = true;
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 112, 0, 0 ], 'nested: marked through the outer one' );
+				assert.deepEqual( at( other.children[ 0 ] ), [ 1001, 0, 0 ], 'a static object next to it is not' );
+				const counter = count( leaf );
+				scene.updateMatrixWorld();
+				assert.strictEqual( counter.walks, 0, 'nested: not again' );
+
+				// reading a world position marks nothing
+				const position = leaf.getWorldPosition( new Vector3() );
+				assert.strictEqual( position.x, 112, 'getWorldPosition' );
+				scene.updateMatrixWorld();
+				assert.strictEqual( counter.walks, 0, 'getWorldPosition() in it does not walk it' );
+
+				// but a static object moved without a mark, then read, is updated with its subtree
+				outer.position.x = 200;
+				leaf.getWorldPosition( position );
+				assert.strictEqual( position.x, 212, 'getWorldPosition after a move' );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 212, 0, 0 ], 'moved' );
+
+				// an error while it is walked does not leave the mark on
+				leaf.updateMatrixWorld = () => {
+
+					throw new Error( 'walk' );
+
+				};
+
+				outer.matrixWorldNeedsUpdate = true;
+				assert.throws( () => scene.updateMatrixWorld(), /walk/ );
+				const counterOther = count( other.children[ 0 ] );
+				other.updateMatrixWorld();
+				assert.strictEqual( counterOther.walks, 0, 'after an error, others are not marked' );
+
+			}
+
+		} );
+
 		// STATIC
 		QUnit.test( 'DEFAULT_UP', ( assert ) => {
 
