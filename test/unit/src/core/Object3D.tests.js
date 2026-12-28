@@ -395,6 +395,35 @@ export default QUnit.module( 'Core', () => {
 
 			}
 
+			// attach() from and to static objects keeps the world transform
+			{
+
+				const child = make( 2, false );
+				const from = make( 10, true, child );
+				const to = make( 20, true );
+				const scene = make( 0, false, from, to );
+				scene.updateMatrixWorld();
+				to.attach( child );
+				assert.deepEqual( at( child ), [ 12, 0, 0 ], 'attach(): same world position' );
+				scene.updateMatrixWorld();
+				assert.deepEqual( [ at( child ), child.position.x ], [[ 12, 0, 0 ], - 8 ], 'attach(): and after an update' );
+
+			}
+
+			// copy() into a static object that was computed: its own parent's transform
+			{
+
+				const source = make( 10, true );
+				const scene = make( 100, false, source );
+				scene.updateMatrixWorld();
+				const target = make( 1, true );
+				target.updateMatrixWorld();
+				target.copy( source );
+				target.updateMatrixWorld();
+				assert.deepEqual( at( target ), [ 10, 0, 0 ], 'copy(): computed again' );
+
+			}
+
 			// a mark on the outer one updates the static ones in it
 			{
 
