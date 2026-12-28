@@ -427,19 +427,42 @@ export default QUnit.module( 'Core', () => {
 
 			}
 
-			// moved out of a marked static object before the update
+			// invalidateMatrixWorld() on a moved object, at any depth, static or not
 			{
 
-				const leaf = make( 1, true );
-				const group = make( 0, false, leaf );
-				const outer = make( 0, true, group );
+				const leaf = make( 1, false );
+				const inner = make( 10, true, leaf );
+				const sibling = make( 0, true, make( 1, false ) );
+				const outer = make( 100, true, make( 0, false, inner ), sibling );
 				const scene = make( 0, false, outer );
 				scene.updateMatrixWorld();
+				const counter = count( sibling.children[ 0 ] );
+
 				leaf.position.x = 2;
-				outer.matrixWorldNeedsUpdate = true;
+				leaf.invalidateMatrixWorld();
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 112, 0, 0 ], 'invalidated: an object in nested static ones' );
+
+				inner.position.x = 20;
+				inner.invalidateMatrixWorld();
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 122, 0, 0 ], 'invalidated: a static object in a static one' );
+				assert.strictEqual( counter.walks, 0, 'invalidated: the other static subtrees are not walked' );
+
+				const alone = make( 1, true );
+				alone.updateMatrixWorld();
+				alone.position.x = 4;
+				alone.invalidateMatrixWorld();
+				alone.updateMatrixWorld();
+				assert.deepEqual( at( alone ), [ 4, 0, 0 ], 'invalidated: a static object without a parent' );
+
+				// moved to another parent before the update
+				const group = inner.parent;
+				leaf.position.x = 3;
+				leaf.invalidateMatrixWorld();
 				scene.add( group );
 				scene.updateMatrixWorld();
-				assert.deepEqual( at( leaf ), [ 2, 0, 0 ], 'moved out: keeps the mark' );
+				assert.deepEqual( at( leaf ), [ 23, 0, 0 ], 'invalidated, then moved out' );
 
 			}
 
