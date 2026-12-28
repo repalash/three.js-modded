@@ -17,12 +17,6 @@ For each three.js revision, this file has:
 
 ## Unreleased
 
-- `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
-  not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or something in it was
-  invalidated: call `invalidateMatrixWorld()` (new) on an object after moving it, the static one or any in it; `add()`
-  does it. A world of 200,000 placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and
-  saved.
-
 ## r168
 
 ### Changes over three.js r168
@@ -219,6 +213,14 @@ For each three.js revision, this file has:
 - `RenderPass.render( ..., depthRenderBuffer )` renders with an external depth buffer, and does nothing without a scene
   or camera. `ShaderPass.useExistingRenderTarget`, and `ShaderPass` works without a read or write buffer.
 - `SVGRenderer` lights with the direction from a directional light to its target.
+
+### 0.168.10012
+
+- `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
+  not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or something in it was
+  invalidated: call `invalidateMatrixWorld()` (new) on an object after moving it, the static one or any in it; `add()`
+  does it. A world of 200,000 placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and
+  saved.
 
 ### 0.168.10011
 
