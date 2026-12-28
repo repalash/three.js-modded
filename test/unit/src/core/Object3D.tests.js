@@ -517,6 +517,17 @@ export default QUnit.module( 'Core', () => {
 				scene.updateMatrixWorld();
 				assert.deepEqual( at( root.children[ 0 ] ), [ 8, 0, 0 ], 'add(): a static object moved while removed' );
 
+				// in a group that is not static, in a static one
+				const group = make( 0, false, root );
+				const outer = make( 10, true, group );
+				scene.add( outer );
+				scene.updateMatrixWorld();
+				outer.remove( group );
+				root.position.x = 4;
+				outer.add( group );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( root.children[ 0 ] ), [ 15, 0, 0 ], 'add(): a static object in the added one, moved while removed' );
+
 			}
 
 			// copy() into a static object that was computed: its own parent's transform

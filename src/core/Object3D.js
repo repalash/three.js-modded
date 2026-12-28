@@ -34,8 +34,9 @@ const _identity = /*@__PURE__*/ new Matrix4();
 const _lastMatrixWorld = /*@__PURE__*/ new Matrix4(); // only for updateWorldMatrix(): attach() keeps a result in _m1 over it
 let _staticMarked = false;
 
-// three-modded: the next updateMatrixWorld() walks the static objects above this one, to get to it
-function _walkStaticAncestors( object ) {
+// three-modded: the next updateMatrixWorld() walks the static objects above this one, to get to it, and updates the
+// static ones in its subtree. Done here, so that updateMatrixWorld() has no test for it on every object
+function _invalidateStatic( object ) {
 
 	for ( let ancestor = object.parent; ancestor !== null; ancestor = ancestor.parent ) {
 
@@ -43,22 +44,23 @@ function _walkStaticAncestors( object ) {
 
 	}
 
+	_markStatic( object );
+
 }
 
-// three-modded: marks the outermost static objects in the subtree of an object that is not static (each passes it on to
-// the ones in it, see _staticMarked). Done in the call, updateMatrixWorld() has no test for it on every object
-function _markStaticDescendants( object ) {
+// marks the outermost static objects of a subtree: each passes it on to the ones in it (_staticMarked)
+function _markStatic( object ) {
+
+	if ( object.matrixWorldStatic === true ) {
+
+		object.matrixWorldNeedsUpdate = true;
+		return;
+
+	}
 
 	const children = object.children;
 
-	for ( let i = 0, l = children.length; i < l; i ++ ) {
-
-		const child = children[ i ];
-
-		if ( child.matrixWorldStatic === true ) child.matrixWorldNeedsUpdate = true;
-		else _markStaticDescendants( child );
-
-	}
+	for ( let i = 0, l = children.length; i < l; i ++ ) _markStatic( children[ i ] );
 
 }
 
@@ -403,8 +405,7 @@ class Object3D extends EventDispatcher {
 			// three-modded: in a static subtree, or static itself, it is computed in the next updateMatrixWorld(). Others are
 			// left as three.js does (a matrixWorld set by hand is kept). No method of the object is called: it can be of
 			// another copy of three.js
-			if ( object.matrixWorldStatic === true ) object.matrixWorldNeedsUpdate = true;
-			_walkStaticAncestors( object );
+			_invalidateStatic( object );
 
 			object.dispatchEvent( _addedEvent );
 
@@ -738,8 +739,7 @@ class Object3D extends EventDispatcher {
 	invalidateMatrixWorld() {
 
 		this.matrixWorldNeedsUpdate = true;
-		_walkStaticAncestors( this );
-		if ( this.matrixWorldStatic !== true ) _markStaticDescendants( this );
+		_invalidateStatic( this );
 
 	}
 
