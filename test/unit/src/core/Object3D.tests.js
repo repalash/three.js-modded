@@ -410,6 +410,39 @@ export default QUnit.module( 'Core', () => {
 
 			}
 
+			// read while the parent is moved for a moment: computed again when it is back
+			for ( const matrixAutoUpdate of [ true, false ] ) {
+
+				const leaf = make( 1, false );
+				const root = make( 5, true, leaf );
+				const parent = make( 0, false, root );
+				const scene = make( 0, false, parent );
+				scene.updateMatrixWorld();
+				root.matrixAutoUpdate = matrixAutoUpdate;
+				parent.position.x = 10;
+				assert.strictEqual( leaf.getWorldPosition( new Vector3() ).x, 16, 'read while moved' );
+				parent.position.x = 0;
+				scene.updateMatrixWorld();
+				assert.deepEqual( [ at( root ), at( leaf ) ], [[ 5, 0, 0 ], [ 6, 0, 0 ]], 'and back, matrixAutoUpdate ' + matrixAutoUpdate );
+
+			}
+
+			// moved out of a marked static object before the update
+			{
+
+				const leaf = make( 1, true );
+				const group = make( 0, false, leaf );
+				const outer = make( 0, true, group );
+				const scene = make( 0, false, outer );
+				scene.updateMatrixWorld();
+				leaf.position.x = 2;
+				outer.matrixWorldNeedsUpdate = true;
+				scene.add( group );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 2, 0, 0 ], 'moved out: keeps the mark' );
+
+			}
+
 			// copy() into a static object that was computed: its own parent's transform
 			{
 

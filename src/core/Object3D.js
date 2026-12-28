@@ -31,8 +31,14 @@ const _childremovedEvent = { type: 'childremoved', child: null };
 // three-modded, matrixWorldStatic: the parent matrix of an object without a parent, and whether updateMatrixWorld() is
 // inside a static subtree that was marked (matrixWorldNeedsUpdate): the static subtrees in it are updated too
 const _identity = /*@__PURE__*/ new Matrix4();
-const _lastMatrix = /*@__PURE__*/ new Matrix4(); // only for updateWorldMatrix(): attach() keeps a result in _m1 over it
+const _lastMatrixWorld = /*@__PURE__*/ new Matrix4(); // only for updateWorldMatrix(): attach() keeps a result in _m1 over it
 let _staticMarked = false;
+
+function markStatic( object ) {
+
+	if ( object.matrixWorldStatic === true ) object.matrixWorldNeedsUpdate = true;
+
+}
 
 class Object3D extends EventDispatcher {
 
@@ -417,6 +423,18 @@ class Object3D extends EventDispatcher {
 
 		if ( index !== - 1 ) {
 
+			// three-modded: out of a static subtree that is marked: the static objects in it keep the mark
+			for ( let ancestor = this; ancestor !== null; ancestor = ancestor.parent ) {
+
+				if ( ancestor.matrixWorldStatic === true && ancestor.matrixWorldNeedsUpdate === true ) {
+
+					object.traverse( markStatic );
+					break;
+
+				}
+
+			}
+
 			object.parent = null;
 			this.children.splice( index, 1 );
 
@@ -719,18 +737,13 @@ class Object3D extends EventDispatcher {
 
 		}
 
-		if ( this.matrixAutoUpdate ) {
+		// three-modded: a static object is marked by this only when its world matrix changed: reading the world position of
+		// an object in it does not make the next updateMatrixWorld() walk its subtree
+		const isStatic = this.matrixWorldStatic === true;
+		const wasMarked = this.matrixWorldNeedsUpdate;
+		if ( isStatic === true ) _lastMatrixWorld.copy( this.matrixWorld );
 
-			// three-modded: a static object whose transform did not change is not marked by this (getWorldPosition() and
-			// the like of an object in it): the next updateMatrixWorld() would walk its subtree
-			const unmarked = this.matrixWorldStatic === true && this.matrixWorldNeedsUpdate === false;
-			if ( unmarked === true ) _lastMatrix.copy( this.matrix );
-
-			this.updateMatrix();
-
-			if ( unmarked === true && _lastMatrix.equals( this.matrix ) ) this.matrixWorldNeedsUpdate = false;
-
-		}
+		if ( this.matrixAutoUpdate ) this.updateMatrix();
 
 		if ( this.matrixWorldAutoUpdate === true ) {
 
@@ -745,6 +758,8 @@ class Object3D extends EventDispatcher {
 			}
 
 		}
+
+		if ( isStatic === true ) this.matrixWorldNeedsUpdate = wasMarked || ! _lastMatrixWorld.equals( this.matrixWorld );
 
 		// make sure descendants are updated
 
