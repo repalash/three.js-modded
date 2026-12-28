@@ -466,6 +466,48 @@ export default QUnit.module( 'Core', () => {
 
 			}
 
+			// add() without static objects is as in three.js: a world matrix set by hand is kept
+			{
+
+				const scene = make( 0, false );
+				const child = make( 0, false );
+				scene.matrixAutoUpdate = child.matrixAutoUpdate = false;
+				child.matrixWorld.makeTranslation( 5, 0, 0 );
+				scene.add( child );
+				assert.strictEqual( child.matrixWorldNeedsUpdate, false, 'add(): not marked' );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( child ), [ 5, 0, 0 ], 'add(): matrixWorld set by hand is kept' );
+
+			}
+
+			// add() of an object of another copy of three.js, which has no invalidateMatrixWorld()
+			{
+
+				const child = make( 2, false );
+				child.invalidateMatrixWorld = undefined;
+				delete child.matrixWorldStatic;
+				const root = make( 10, true );
+				root.updateMatrixWorld();
+				root.add( child );
+				root.updateMatrixWorld();
+				assert.deepEqual( at( child ), [ 12, 0, 0 ], 'add(): an object of another three.js copy' );
+
+			}
+
+			// a static object moved while it had no parent
+			{
+
+				const root = make( 1, true, make( 1, false ) );
+				const scene = make( 0, false, root );
+				scene.updateMatrixWorld();
+				scene.remove( root );
+				root.position.x = 7;
+				scene.add( root );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( root.children[ 0 ] ), [ 8, 0, 0 ], 'add(): a static object moved while removed' );
+
+			}
+
 			// copy() into a static object that was computed: its own parent's transform
 			{
 

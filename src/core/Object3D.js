@@ -34,6 +34,17 @@ const _identity = /*@__PURE__*/ new Matrix4();
 const _lastMatrixWorld = /*@__PURE__*/ new Matrix4(); // only for updateWorldMatrix(): attach() keeps a result in _m1 over it
 let _staticMarked = false;
 
+// three-modded: the next updateMatrixWorld() walks the static objects above this one, to get to it
+function _walkStaticAncestors( object ) {
+
+	for ( let ancestor = object.parent; ancestor !== null; ancestor = ancestor.parent ) {
+
+		if ( ancestor.matrixWorldStatic === true ) ancestor._staticWalk = true;
+
+	}
+
+}
+
 class Object3D extends EventDispatcher {
 
 	constructor() {
@@ -372,8 +383,11 @@ class Object3D extends EventDispatcher {
 			object.parent = this;
 			this.children.push( object );
 
-			// three-modded: a new parent: the world matrix is computed in the next updateMatrixWorld()
-			object.invalidateMatrixWorld();
+			// three-modded: in a static subtree, or static itself, it is computed in the next updateMatrixWorld(). Others are
+			// left as three.js does (a matrixWorld set by hand is kept). No method of the object is called: it can be of
+			// another copy of three.js
+			if ( object.matrixWorldStatic === true ) object.matrixWorldNeedsUpdate = true;
+			_walkStaticAncestors( object );
 
 			object.dispatchEvent( _addedEvent );
 
@@ -707,12 +721,7 @@ class Object3D extends EventDispatcher {
 	invalidateMatrixWorld() {
 
 		this.matrixWorldNeedsUpdate = true;
-
-		for ( let ancestor = this.parent; ancestor !== null; ancestor = ancestor.parent ) {
-
-			if ( ancestor.matrixWorldStatic === true ) ancestor._staticWalk = true;
-
-		}
+		_walkStaticAncestors( this );
 
 	}
 
