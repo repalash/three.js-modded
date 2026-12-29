@@ -7264,10 +7264,14 @@ const _childremovedEvent = { type: 'childremoved', child: null };
 const _identity$1 = /*@__PURE__*/ new Matrix4();
 const _lastMatrixWorld = /*@__PURE__*/ new Matrix4(); // only for updateWorldMatrix(): attach() keeps a result in _m1 over it
 let _staticMarked = false;
+let _staticUsed = false; // updateMatrixWorld() met a static object: before that none has a matrix that could be old
 
 // three-modded: the next updateMatrixWorld() walks the static objects above this one, to get to it, and updates the
-// static ones in its subtree. Done here, so that updateMatrixWorld() has no test for it on every object
+// static ones in its subtree. Done here, so that updateMatrixWorld() has no test for it on every object. Nothing to do
+// until a static object was updated: add() costs the same as in three.js in an app without static objects
 function _invalidateStatic( object ) {
+
+	if ( _staticUsed === false ) return;
 
 	for ( let ancestor = object.parent; ancestor !== null; ancestor = ancestor.parent ) {
 
@@ -7900,6 +7904,7 @@ class Object3D extends EventDispatcher {
 
 			if ( this._staticParentMatrixWorld === undefined ) this._staticParentMatrixWorld = new Matrix4();
 			this._staticParentMatrixWorld.copy( parentMatrixWorld );
+			_staticUsed = true;
 			this._staticWalk = false;
 
 			force = true;

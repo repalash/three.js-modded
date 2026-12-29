@@ -108,7 +108,9 @@ For each three.js revision, this file has:
 - `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
   not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or something in it was
   invalidated: call `invalidateMatrixWorld()` (new) on an object after moving it, the static one or any in it; `add()`
-  does it. A world of 200,000 placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and
+  does it, and walks the added subtree for it once the app has a static object. `updateMatrixWorld( true )` does not
+  update a moved static object, and an animation of an object in a static subtree does not show: keep animated objects
+  out of it. A world of 200,000 placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and
   saved.
 - `Object3D` dispatches `beforeRender` and `afterRender` events from `onBeforeRender()` and `onAfterRender()`.
 - `Object3D.copy()` keeps textures and objects in `userData` by reference, in place of a JSON copy that fails on them.
@@ -219,7 +221,9 @@ For each three.js revision, this file has:
 - `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
   not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or something in it was
   invalidated: call `invalidateMatrixWorld()` (new) on an object after moving it, the static one or any in it; `add()`
-  does it. A world of 200,000 placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and
+  does it, and walks the added subtree for it once the app has a static object. `updateMatrixWorld( true )` does not
+  update a moved static object, and an animation of an object in a static subtree does not show: keep animated objects
+  out of it. A world of 200,000 placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and
   saved.
 
 ### 0.168.10011
