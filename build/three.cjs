@@ -7910,23 +7910,35 @@ class Object3D extends EventDispatcher {
 
 		// three-modded: a static subtree is walked only when it was marked or added to, or its parent's world matrix
 		// changed (force alone does not say: every object with matrixAutoUpdate passes it on, every frame)
-		if ( this.matrixWorldStatic === true ) {
+		const isStatic = this.matrixWorldStatic === true;
+
+		if ( isStatic === true ) {
 
 			const parentMatrixWorld = this.parent !== null ? this.parent.matrixWorld : _identity$1;
 			const marked = this.matrixWorldNeedsUpdate === true;
 
-			if ( marked === false && this._staticWalk !== true &&
+			// without matrixWorldAutoUpdate its matrixWorld can be set by hand at any time: it is walked every time, and when it
+			// is on again
+			if ( this.matrixWorldAutoUpdate !== true ) this._staticParentMatrixWorld = undefined;
+
+			if ( marked === false && this._staticWalk !== true && this._staticWalking !== true &&
 				this._staticParentMatrixWorld !== undefined && this._staticParentMatrixWorld.equals( parentMatrixWorld ) ) return;
 
-			if ( this._staticParentMatrixWorld === undefined ) {
+			if ( this.matrixWorldAutoUpdate === true ) {
 
-				this._staticParentMatrixWorld = new Matrix4();
-				_noteStaticBelow( this );
+				if ( this._staticParentMatrixWorld === undefined ) {
+
+					this._staticParentMatrixWorld = new Matrix4();
+					_noteStaticBelow( this );
+
+				}
+
+				this._staticParentMatrixWorld.copy( parentMatrixWorld );
 
 			}
 
-			this._staticParentMatrixWorld.copy( parentMatrixWorld );
 			this._staticWalk = false;
+			this._staticWalking = true; // until the end: after an error in the walk it is walked again
 
 			// marked: the static subtrees in this one are updated too
 			if ( marked === true ) for ( let i = 0, l = this.children.length; i < l; i ++ ) _markStatic( this.children[ i ] );
@@ -7970,6 +7982,8 @@ class Object3D extends EventDispatcher {
 			child.updateMatrixWorld( force );
 
 		}
+
+		if ( isStatic === true ) this._staticWalking = false;
 
 	}
 

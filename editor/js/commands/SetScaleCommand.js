@@ -38,6 +38,7 @@ class SetScaleCommand extends Command {
 	execute() {
 
 		this.object.scale.copy( this.newScale );
+		this.object.invalidateMatrixWorld(); // three-modded: for matrixWorldStatic
 		this.object.updateMatrixWorld( true );
 		this.editor.signals.objectChanged.dispatch( this.object );
 
@@ -46,6 +47,7 @@ class SetScaleCommand extends Command {
 	undo() {
 
 		this.object.scale.copy( this.oldScale );
+		this.object.invalidateMatrixWorld(); // three-modded: for matrixWorldStatic
 		this.object.updateMatrixWorld( true );
 		this.editor.signals.objectChanged.dispatch( this.object );
 

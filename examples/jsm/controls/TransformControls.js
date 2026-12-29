@@ -532,6 +532,9 @@ class TransformControls extends Object3D {
 
 		}
 
+		// three-modded: for an object with matrixWorldStatic, or in one (not there in an object of upstream three.js)
+		if ( object.invalidateMatrixWorld !== undefined ) object.invalidateMatrixWorld();
+
 		this.dispatchEvent( _changeEvent );
 		this.dispatchEvent( _objectChangeEvent );
 
@@ -599,6 +602,8 @@ class TransformControls extends Object3D {
 			this.object.position.copy( this._positionStart );
 			this.object.quaternion.copy( this._quaternionStart );
 			this.object.scale.copy( this._scaleStart );
+
+			if ( this.object.invalidateMatrixWorld !== undefined ) this.object.invalidateMatrixWorld(); // three-modded
 
 			this.dispatchEvent( _changeEvent );
 			this.dispatchEvent( _objectChangeEvent );

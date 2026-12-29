@@ -38,6 +38,7 @@ class SetRotationCommand extends Command {
 	execute() {
 
 		this.object.rotation.copy( this.newRotation );
+		this.object.invalidateMatrixWorld(); // three-modded: for matrixWorldStatic
 		this.object.updateMatrixWorld( true );
 		this.editor.signals.objectChanged.dispatch( this.object );
 
@@ -46,6 +47,7 @@ class SetRotationCommand extends Command {
 	undo() {
 
 		this.object.rotation.copy( this.oldRotation );
+		this.object.invalidateMatrixWorld(); // three-modded: for matrixWorldStatic
 		this.object.updateMatrixWorld( true );
 		this.editor.signals.objectChanged.dispatch( this.object );
 

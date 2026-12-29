@@ -565,6 +565,28 @@ export default QUnit.module( 'Core', () => {
 
 			}
 
+			// a static object without matrixWorldAutoUpdate: its matrixWorld is set by hand
+			{
+
+				const leaf = make( 1, false );
+				const root = make( 2, true, leaf );
+				const scene = make( 0, false, root );
+				scene.updateMatrixWorld();
+				root.matrixWorldAutoUpdate = false;
+				for ( const x of [ 6, 7 ] ) {
+
+					root.matrixWorld.makeTranslation( x, 0, 0 );
+					scene.updateMatrixWorld();
+					assert.deepEqual( [ at( root ), at( leaf ) ], [[ x, 0, 0 ], [ x + 1, 0, 0 ]], 'matrixWorld set by hand, ' + x );
+
+				}
+
+				root.matrixWorldAutoUpdate = true;
+				scene.updateMatrixWorld();
+				assert.deepEqual( [ at( root ), at( leaf ) ], [[ 2, 0, 0 ], [ 3, 0, 0 ]], 'matrixWorldAutoUpdate on again' );
+
+			}
+
 			// copy() into a static object that was computed: its own parent's transform
 			{
 
@@ -633,6 +655,14 @@ export default QUnit.module( 'Core', () => {
 				const counterOther = count( other.children[ 0 ] );
 				other.updateMatrixWorld();
 				assert.strictEqual( counterOther.walks, 0, 'after an error, others are not marked' );
+
+				// and the objects after the one that failed are updated the next time
+				const next = make( 1, false );
+				inner.add( next );
+				assert.throws( () => scene.updateMatrixWorld(), /walk/ );
+				delete leaf.updateMatrixWorld;
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( next ), [ 211, 0, 0 ], 'after an error: walked again' );
 
 			}
 

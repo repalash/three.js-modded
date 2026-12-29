@@ -188,6 +188,7 @@ Editor.prototype = {
 
 			parent.children.splice( index, 0, object );
 			object.parent = parent;
+			object.invalidateMatrixWorld(); // three-modded: for matrixWorldStatic, as add() does
 
 		}
 

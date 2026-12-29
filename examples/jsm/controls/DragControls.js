@@ -252,6 +252,9 @@ function onPointerMove( event ) {
 
 		}
 
+		// three-modded: for an object with matrixWorldStatic, or in one (not there in an object of upstream three.js)
+		if ( _selected.invalidateMatrixWorld !== undefined ) _selected.invalidateMatrixWorld();
+
 		this.dispatchEvent( { type: 'drag', object: _selected } );
 
 		_previousPointer.copy( _pointer );
