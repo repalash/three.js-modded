@@ -617,6 +617,34 @@ export default QUnit.module( 'Core', () => {
 			root.updateMatrixWorld();
 			assert.strictEqual( child.matrixWorld.elements[ 12 ], 8, 'invalidateMatrixWorld()' );
 
+			// static objects updated by one copy, moved, then added to an object of the other: directly, in a group, and in a
+			// group that was never updated itself
+			for ( const depth of [ 0, 1, 2 ] ) {
+
+				const leaf = new Object3D();
+				leaf.matrixWorldStatic = true;
+				let top = leaf;
+				for ( let i = 0; i < depth; i ++ ) top = new Object3D().add( top );
+				leaf.updateMatrixWorld();
+				leaf.position.x = 9;
+				const parent = new Object3DCopy();
+				parent.add( top );
+				parent.updateMatrixWorld();
+				assert.strictEqual( leaf.matrixWorld.elements[ 12 ], 9, 'add(): static object updated by the other copy, depth ' + depth );
+
+			}
+
+			// a static object in a static one of the other copy, marked from above
+			const inner = new Object3DCopy();
+			const leaf = new Object3DCopy();
+			inner.matrixWorldStatic = true;
+			group.add( inner.add( leaf ) );
+			root.updateMatrixWorld();
+			leaf.position.x = 3;
+			root.matrixWorldNeedsUpdate = true;
+			root.updateMatrixWorld();
+			assert.strictEqual( leaf.matrixWorld.elements[ 12 ], 3, 'marked through a static object of the other copy' );
+
 		} );
 
 		// STATIC
