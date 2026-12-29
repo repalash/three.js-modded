@@ -1,6 +1,7 @@
 /* global QUnit */
 
 import { Object3D } from '../../../../src/core/Object3D.js';
+import { Object3D as Object3DCopy } from '../../../../src/core/Object3D.js?copy'; // a second copy of the module
 
 import { Vector3 } from '../../../../src/math/Vector3.js';
 import { Euler } from '../../../../src/math/Euler.js';
@@ -590,6 +591,31 @@ export default QUnit.module( 'Core', () => {
 				assert.strictEqual( counterOther.walks, 0, 'after an error, others are not marked' );
 
 			}
+
+		} );
+
+		// three-modded
+		QUnit.test( 'matrixWorldStatic: objects of two copies of three.js', ( assert ) => {
+
+			assert.notStrictEqual( Object3DCopy, Object3D, 'two copies' );
+
+			// a static parent of one copy, objects of the other (its own copy never updated a static object)
+			const root = new Object3D();
+			const group = new Object3DCopy();
+			const child = new Object3DCopy();
+			root.matrixWorldStatic = true;
+			root.add( group );
+			root.updateMatrixWorld();
+
+			child.position.x = 7;
+			group.add( child );
+			root.updateMatrixWorld();
+			assert.strictEqual( child.matrixWorld.elements[ 12 ], 7, 'add()' );
+
+			child.position.x = 8;
+			child.invalidateMatrixWorld();
+			root.updateMatrixWorld();
+			assert.strictEqual( child.matrixWorld.elements[ 12 ], 8, 'invalidateMatrixWorld()' );
 
 		} );
 

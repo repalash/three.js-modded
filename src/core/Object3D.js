@@ -33,14 +33,10 @@ const _childremovedEvent = { type: 'childremoved', child: null };
 const _identity = /*@__PURE__*/ new Matrix4();
 const _lastMatrixWorld = /*@__PURE__*/ new Matrix4(); // only for updateWorldMatrix(): attach() keeps a result in _m1 over it
 let _staticMarked = false;
-let _staticUsed = false; // updateMatrixWorld() met a static object: before that none has a matrix that could be old
+let _staticUsed = false; // updateMatrixWorld() met a static object (of this copy of three.js), see add()
 
-// three-modded: the next updateMatrixWorld() walks the static objects above this one, to get to it, and updates the
-// static ones in its subtree. Done here, so that updateMatrixWorld() has no test for it on every object. Nothing to do
-// until a static object was updated: add() costs the same as in three.js in an app without static objects
-function _invalidateStatic( object ) {
-
-	if ( _staticUsed === false ) return;
+// three-modded: the next updateMatrixWorld() walks the static objects above this one, to get to it
+function _walkStaticAncestors( object ) {
 
 	for ( let ancestor = object.parent; ancestor !== null; ancestor = ancestor.parent ) {
 
@@ -48,11 +44,10 @@ function _invalidateStatic( object ) {
 
 	}
 
-	_markStatic( object );
-
 }
 
-// marks the outermost static objects of a subtree: each passes it on to the ones in it (_staticMarked)
+// marks the outermost static objects of a subtree: each passes it on to the ones in it (_staticMarked). Done when an
+// object is invalidated or added, so that updateMatrixWorld() has no test for it on every object
 function _markStatic( object ) {
 
 	if ( object.matrixWorldStatic === true ) {
@@ -409,7 +404,11 @@ class Object3D extends EventDispatcher {
 			// three-modded: in a static subtree, or static itself, it is computed in the next updateMatrixWorld(). Others are
 			// left as three.js does (a matrixWorld set by hand is kept). No method of the object is called: it can be of
 			// another copy of three.js
-			_invalidateStatic( object );
+			_walkStaticAncestors( object );
+
+			// before a static object was updated, none in the added subtree has a matrix that could be old. Without the test,
+			// building a tree from the leaves up walks it again in each add()
+			if ( _staticUsed === true ) _markStatic( object );
 
 			object.dispatchEvent( _addedEvent );
 
@@ -744,7 +743,8 @@ class Object3D extends EventDispatcher {
 	invalidateMatrixWorld() {
 
 		this.matrixWorldNeedsUpdate = true;
-		_invalidateStatic( this );
+		_walkStaticAncestors( this );
+		_markStatic( this );
 
 	}
 
