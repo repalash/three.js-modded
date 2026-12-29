@@ -38,6 +38,7 @@ class SetPositionCommand extends Command {
 	execute() {
 
 		this.object.position.copy( this.newPosition );
+		this.object.invalidateMatrixWorld(); // three-modded: for matrixWorldStatic
 		this.object.updateMatrixWorld( true );
 		this.editor.signals.objectChanged.dispatch( this.object );
 
@@ -46,6 +47,7 @@ class SetPositionCommand extends Command {
 	undo() {
 
 		this.object.position.copy( this.oldPosition );
+		this.object.invalidateMatrixWorld(); // three-modded: for matrixWorldStatic
 		this.object.updateMatrixWorld( true );
 		this.editor.signals.objectChanged.dispatch( this.object );
 

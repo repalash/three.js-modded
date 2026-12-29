@@ -1,6 +1,7 @@
 /* global QUnit */
 
 import { Object3D } from '../../../../src/core/Object3D.js';
+import { Object3D as Object3DCopy } from '../../../../src/core/Object3D.js?copy'; // a second copy of the module
 
 import { Vector3 } from '../../../../src/math/Vector3.js';
 import { Euler } from '../../../../src/math/Euler.js';
@@ -410,6 +411,24 @@ export default QUnit.module( 'Core', () => {
 
 			}
 
+			// attach() of a static object, then its new parent moves to where the old one was
+			{
+
+				const child = make( 3, true );
+				child.updateMatrix();
+				child.matrixAutoUpdate = false;
+				const from = make( 5, false, child );
+				const to = make( 2, false );
+				const scene = make( 0, false, from, to );
+				scene.updateMatrixWorld();
+				to.attach( child );
+				assert.deepEqual( [ at( child ), child.position.x ], [[ 8, 0, 0 ], 6 ], 'attach(): a static object' );
+				to.position.x = 5;
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( child ), [ 11, 0, 0 ], 'attach(): the new parent is where the old one was' );
+
+			}
+
 			// read while the parent is moved for a moment: computed again when it is back
 			for ( const matrixAutoUpdate of [ true, false ] ) {
 
@@ -530,6 +549,80 @@ export default QUnit.module( 'Core', () => {
 
 			}
 
+			// switched off and on again: moved meanwhile, in a static object or not, or added to a group meanwhile
+			for ( const isStatic of [ false, true ] ) {
+
+				const leaf = make( 1, false );
+				const root = make( 1, true, leaf );
+				const scene = make( 0, false, make( 0, isStatic, root ) );
+				scene.updateMatrixWorld();
+				root.matrixWorldStatic = false;
+				root.position.x = 3;
+				root.matrixWorldStatic = true;
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 4, 0, 0 ], 'off, moved, on, in a static object: ' + isStatic );
+
+				root.matrixWorldStatic = false;
+				const group = make( 0, false, root );
+				root.matrixWorldStatic = true;
+				group.updateMatrixWorld();
+				root.position.x = 7;
+				scene.add( group );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 8, 0, 0 ], 'off, added to a group, on, moved, the group added' );
+
+				// off with a mark that was not used yet: it goes on to the static objects in it
+				const inner = make( 0, true, make( 1, false ) );
+				root.add( inner );
+				scene.updateMatrixWorld();
+				inner.children[ 0 ].position.x = 2;
+				scene.invalidateMatrixWorld();
+				root.matrixWorldStatic = false;
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( inner.children[ 0 ] ), [ 9, 0, 0 ], 'marked, then off' );
+
+			}
+
+			// put in a group by hand, with invalidateMatrixWorld() as add() (the editor does it)
+			for ( const depth of [ 0, 1 ] ) {
+
+				const leaf = make( 1, true );
+				const top = depth === 0 ? leaf : make( 0, false, leaf );
+				top.updateMatrixWorld();
+				const group = make( 0, false );
+				group.children.push( top );
+				top.parent = group;
+				top.invalidateMatrixWorld();
+				group.updateMatrixWorld();
+				leaf.position.x = 7;
+				const scene = make( 0, false, group );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 7, 0, 0 ], 'put in by hand, moved, the group added, depth ' + depth );
+
+			}
+
+			// a static object without matrixWorldAutoUpdate: its matrixWorld is set by hand
+			{
+
+				const leaf = make( 1, false );
+				const root = make( 2, true, leaf );
+				const scene = make( 0, false, root );
+				scene.updateMatrixWorld();
+				root.matrixWorldAutoUpdate = false;
+				for ( const x of [ 6, 7 ] ) {
+
+					root.matrixWorld.makeTranslation( x, 0, 0 );
+					scene.updateMatrixWorld();
+					assert.deepEqual( [ at( root ), at( leaf ) ], [[ x, 0, 0 ], [ x + 1, 0, 0 ]], 'matrixWorld set by hand, ' + x );
+
+				}
+
+				root.matrixWorldAutoUpdate = true;
+				scene.updateMatrixWorld();
+				assert.deepEqual( [ at( root ), at( leaf ) ], [[ 2, 0, 0 ], [ 3, 0, 0 ]], 'matrixWorldAutoUpdate on again' );
+
+			}
+
 			// copy() into a static object that was computed: its own parent's transform
 			{
 
@@ -541,6 +634,16 @@ export default QUnit.module( 'Core', () => {
 				target.copy( source );
 				target.updateMatrixWorld();
 				assert.deepEqual( at( target ), [ 10, 0, 0 ], 'copy(): computed again' );
+
+				// a mark of the target that was not used yet
+				const inner = make( 0, true, make( 1, false ) );
+				target.add( inner );
+				target.updateMatrixWorld();
+				inner.children[ 0 ].position.x = 2;
+				target.invalidateMatrixWorld();
+				target.copy( source, false );
+				target.updateMatrixWorld();
+				assert.deepEqual( at( inner.children[ 0 ] ), [ 12, 0, 0 ], 'copy(): keeps a mark' );
 
 			}
 
@@ -589,7 +692,68 @@ export default QUnit.module( 'Core', () => {
 				other.updateMatrixWorld();
 				assert.strictEqual( counterOther.walks, 0, 'after an error, others are not marked' );
 
+				// and the objects after the one that failed are updated the next time
+				const next = make( 1, false );
+				inner.add( next );
+				assert.throws( () => scene.updateMatrixWorld(), /walk/ );
+				delete leaf.updateMatrixWorld;
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( next ), [ 211, 0, 0 ], 'after an error: walked again' );
+
 			}
+
+		} );
+
+		// three-modded
+		QUnit.test( 'matrixWorldStatic: objects of two copies of three.js', ( assert ) => {
+
+			assert.notStrictEqual( Object3DCopy, Object3D, 'two copies' );
+
+			// a static parent of one copy, objects of the other (its own copy never updated a static object)
+			const root = new Object3D();
+			const group = new Object3DCopy();
+			const child = new Object3DCopy();
+			root.matrixWorldStatic = true;
+			root.add( group );
+			root.updateMatrixWorld();
+
+			child.position.x = 7;
+			group.add( child );
+			root.updateMatrixWorld();
+			assert.strictEqual( child.matrixWorld.elements[ 12 ], 7, 'add()' );
+
+			child.position.x = 8;
+			child.invalidateMatrixWorld();
+			root.updateMatrixWorld();
+			assert.strictEqual( child.matrixWorld.elements[ 12 ], 8, 'invalidateMatrixWorld()' );
+
+			// static objects updated by one copy, moved, then added to an object of the other: directly, in a group, and in a
+			// group that was never updated itself
+			for ( const depth of [ 0, 1, 2 ] ) {
+
+				const leaf = new Object3D();
+				leaf.matrixWorldStatic = true;
+				let top = leaf;
+				for ( let i = 0; i < depth; i ++ ) top = new Object3D().add( top );
+				leaf.updateMatrixWorld();
+				leaf.position.x = 9;
+				const parent = new Object3DCopy();
+				parent.add( top );
+				parent.updateMatrixWorld();
+				assert.strictEqual( leaf.matrixWorld.elements[ 12 ], 9, 'add(): static object updated by the other copy, depth ' + depth );
+
+			}
+
+			// a static object in a static one of the other copy, marked from above
+			const inner = new Object3DCopy();
+			const leaf = new Object3DCopy();
+			inner.matrixWorldStatic = true;
+			group.add( inner.add( leaf ) );
+			root.updateMatrixWorld();
+			leaf.position.x = 3;
+			root.matrixWorldNeedsUpdate = true;
+			root.updateMatrixWorld();
+			assert.strictEqual( leaf.matrixWorld.elements[ 12 ], 3, 'marked through a static object of the other copy' );
 
 		} );
 

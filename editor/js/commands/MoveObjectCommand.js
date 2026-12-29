@@ -48,6 +48,7 @@ class MoveObjectCommand extends Command {
 		const children = this.newParent.children;
 		children.splice( this.newIndex, 0, this.object );
 		this.object.parent = this.newParent;
+		this.object.invalidateMatrixWorld(); // three-modded: for matrixWorldStatic, as add() does
 
 		this.object.dispatchEvent( { type: 'added' } );
 		this.editor.signals.sceneGraphChanged.dispatch();
@@ -61,6 +62,7 @@ class MoveObjectCommand extends Command {
 		const children = this.oldParent.children;
 		children.splice( this.oldIndex, 0, this.object );
 		this.object.parent = this.oldParent;
+		this.object.invalidateMatrixWorld();
 
 		this.object.dispatchEvent( { type: 'added' } );
 		this.editor.signals.sceneGraphChanged.dispatch();
