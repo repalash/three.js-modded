@@ -7276,10 +7276,10 @@ function _walkStaticAncestors( object ) {
 }
 
 // _staticBelow: a static object below this one was updated, so its matrix could be old when this one is added somewhere.
-// Set all the way up
+// Set all the way up, also past objects that have it: children can be put in by hand
 function _noteStaticBelow( object ) {
 
-	for ( let ancestor = object.parent; ancestor !== null && ancestor._staticBelow !== true; ancestor = ancestor.parent ) {
+	for ( let ancestor = object.parent; ancestor !== null; ancestor = ancestor.parent ) {
 
 		ancestor._staticBelow = true;
 
@@ -7749,7 +7749,14 @@ class Object3D extends EventDispatcher {
 		object.parent = this;
 		this.children.push( object );
 
-		if ( object.matrixWorldStatic === true || object._staticBelow === true ) _noteStaticBelow( object ); // three-modded
+		// three-modded: as in add(). The world matrix stays, so without the mark the object would be skipped when the new
+		// parent moves to where the old one was
+		if ( object.matrixWorldStatic === true || object._staticBelow === true ) {
+
+			_markStatic( object );
+			_noteStaticBelow( object );
+
+		}
 
 		object.updateWorldMatrix( false, true );
 
@@ -8020,6 +8027,9 @@ class Object3D extends EventDispatcher {
 		this.matrixWorldNeedsUpdate = true;
 		_walkStaticAncestors( this );
 		_markStatic( this );
+
+		// as add() does, for an object that was put in parent.children by hand
+		if ( this.matrixWorldStatic === true || this._staticBelow === true ) _noteStaticBelow( this );
 
 	}
 

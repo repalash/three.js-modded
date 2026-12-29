@@ -411,6 +411,24 @@ export default QUnit.module( 'Core', () => {
 
 			}
 
+			// attach() of a static object, then its new parent moves to where the old one was
+			{
+
+				const child = make( 3, true );
+				child.updateMatrix();
+				child.matrixAutoUpdate = false;
+				const from = make( 5, false, child );
+				const to = make( 2, false );
+				const scene = make( 0, false, from, to );
+				scene.updateMatrixWorld();
+				to.attach( child );
+				assert.deepEqual( [ at( child ), child.position.x ], [[ 8, 0, 0 ], 6 ], 'attach(): a static object' );
+				to.position.x = 5;
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( child ), [ 11, 0, 0 ], 'attach(): the new parent is where the old one was' );
+
+			}
+
 			// read while the parent is moved for a moment: computed again when it is back
 			for ( const matrixAutoUpdate of [ true, false ] ) {
 
@@ -562,6 +580,24 @@ export default QUnit.module( 'Core', () => {
 				root.matrixWorldStatic = false;
 				scene.updateMatrixWorld();
 				assert.deepEqual( at( inner.children[ 0 ] ), [ 9, 0, 0 ], 'marked, then off' );
+
+			}
+
+			// put in a group by hand, with invalidateMatrixWorld() as add() (the editor does it)
+			for ( const depth of [ 0, 1 ] ) {
+
+				const leaf = make( 1, true );
+				const top = depth === 0 ? leaf : make( 0, false, leaf );
+				top.updateMatrixWorld();
+				const group = make( 0, false );
+				group.children.push( top );
+				top.parent = group;
+				top.invalidateMatrixWorld();
+				group.updateMatrixWorld();
+				leaf.position.x = 7;
+				const scene = make( 0, false, group );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 7, 0, 0 ], 'put in by hand, moved, the group added, depth ' + depth );
 
 			}
 
