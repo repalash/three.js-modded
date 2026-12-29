@@ -153,8 +153,8 @@ class Object3D extends EventDispatcher {
 		// three-modded: the transforms in this subtree do not change by themselves. updateMatrixWorld() does not walk it
 		// (no updateMatrix(), no world matrices), forced or not, unless its parent's world matrix changed or something in
 		// it was invalidated: call invalidateMatrixWorld() on the object after moving it, this one or any in it. add()
-		// does it. Copied and saved.
-		this.matrixWorldStatic = false;
+		// and setting this to true do it. Copied and saved.
+		this._matrixWorldStatic = false; // see the accessor
 
 		this.layers = new Layers();
 		this.visible = true;
@@ -740,6 +740,33 @@ class Object3D extends EventDispatcher {
 
 	}
 
+	get matrixWorldStatic() {
+
+		return this._matrixWorldStatic;
+
+	}
+
+	set matrixWorldStatic( value ) {
+
+		if ( value === this._matrixWorldStatic ) return;
+
+		this._matrixWorldStatic = value;
+
+		if ( value === true ) {
+
+			// what was kept from before is old: the object can have been moved, or added somewhere, while it was not static
+			this._staticParentMatrixWorld = undefined;
+			this.invalidateMatrixWorld();
+
+		} else if ( this.matrixWorldNeedsUpdate === true ) {
+
+			// a mark that was not used yet: updateMatrixWorld() passes it on to the static ones below only in a static one
+			for ( let i = 0, l = this.children.length; i < l; i ++ ) _markStatic( this.children[ i ] );
+
+		}
+
+	}
+
 	// three-modded: after this object was moved (its position, rotation, scale or matrix), for objects in a subtree with
 	// matrixWorldStatic: the next updateMatrixWorld() gets to it and updates it and its whole subtree. Elsewhere it is not
 	// needed (it is what matrixWorldNeedsUpdate = true does).
@@ -1124,9 +1151,17 @@ class Object3D extends EventDispatcher {
 
 		this.matrixWorldAutoUpdate = source.matrixWorldAutoUpdate;
 		this.matrixWorldNeedsUpdate = source.matrixWorldNeedsUpdate;
-		// three-modded: the copied world matrix is of the source's parent, so a static object is computed again
-		this.matrixWorldStatic = source.matrixWorldStatic;
-		if ( this._staticParentMatrixWorld !== undefined ) this._staticParentMatrixWorld = undefined;
+		// three-modded: the copied world matrix is of the source's parent, so a static object is computed again, and the
+		// static ones in it
+		const wasStatic = this.matrixWorldStatic;
+		this.matrixWorldStatic = source.matrixWorldStatic === true; // not there in an object of upstream three.js
+
+		if ( wasStatic === true || this.matrixWorldStatic === true ) {
+
+			this._staticParentMatrixWorld = undefined;
+			this.invalidateMatrixWorld();
+
+		}
 
 		this.layers.mask = source.layers.mask;
 		this.visible = source.visible;

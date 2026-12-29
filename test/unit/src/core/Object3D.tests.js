@@ -531,6 +531,40 @@ export default QUnit.module( 'Core', () => {
 
 			}
 
+			// switched off and on again: moved meanwhile, in a static object or not, or added to a group meanwhile
+			for ( const isStatic of [ false, true ] ) {
+
+				const leaf = make( 1, false );
+				const root = make( 1, true, leaf );
+				const scene = make( 0, false, make( 0, isStatic, root ) );
+				scene.updateMatrixWorld();
+				root.matrixWorldStatic = false;
+				root.position.x = 3;
+				root.matrixWorldStatic = true;
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 4, 0, 0 ], 'off, moved, on, in a static object: ' + isStatic );
+
+				root.matrixWorldStatic = false;
+				const group = make( 0, false, root );
+				root.matrixWorldStatic = true;
+				group.updateMatrixWorld();
+				root.position.x = 7;
+				scene.add( group );
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( leaf ), [ 8, 0, 0 ], 'off, added to a group, on, moved, the group added' );
+
+				// off with a mark that was not used yet: it goes on to the static objects in it
+				const inner = make( 0, true, make( 1, false ) );
+				root.add( inner );
+				scene.updateMatrixWorld();
+				inner.children[ 0 ].position.x = 2;
+				scene.invalidateMatrixWorld();
+				root.matrixWorldStatic = false;
+				scene.updateMatrixWorld();
+				assert.deepEqual( at( inner.children[ 0 ] ), [ 9, 0, 0 ], 'marked, then off' );
+
+			}
+
 			// copy() into a static object that was computed: its own parent's transform
 			{
 
@@ -542,6 +576,16 @@ export default QUnit.module( 'Core', () => {
 				target.copy( source );
 				target.updateMatrixWorld();
 				assert.deepEqual( at( target ), [ 10, 0, 0 ], 'copy(): computed again' );
+
+				// a mark of the target that was not used yet
+				const inner = make( 0, true, make( 1, false ) );
+				target.add( inner );
+				target.updateMatrixWorld();
+				inner.children[ 0 ].position.x = 2;
+				target.invalidateMatrixWorld();
+				target.copy( source, false );
+				target.updateMatrixWorld();
+				assert.deepEqual( at( inner.children[ 0 ] ), [ 12, 0, 0 ], 'copy(): keeps a mark' );
 
 			}
 

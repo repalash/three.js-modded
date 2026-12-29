@@ -108,7 +108,7 @@ For each three.js revision, this file has:
 - `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
   not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or something in it was
   invalidated: call `invalidateMatrixWorld()` (new) on an object after moving it, the static one or any in it; `add()`
-  does it for the added object and the static ones in it. `updateMatrixWorld( true )` does not
+  does it for the added object and the static ones in it, and so does setting `matrixWorldStatic` to `true`. `updateMatrixWorld( true )` does not
   update a moved static object, and an animation of an object in a static subtree does not show: keep animated objects
   out of it. A world of 200,000 placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and
   saved.
@@ -221,7 +221,7 @@ For each three.js revision, this file has:
 - `Object3D.matrixWorldStatic`: a subtree whose transforms do not change by themselves. `updateMatrixWorld()` does
   not walk it (no `updateMatrix()`, no world matrices) unless its parent's world matrix changed or something in it was
   invalidated: call `invalidateMatrixWorld()` (new) on an object after moving it, the static one or any in it; `add()`
-  does it for the added object and the static ones in it. `updateMatrixWorld( true )` does not
+  does it for the added object and the static ones in it, and so does setting `matrixWorldStatic` to `true`. `updateMatrixWorld( true )` does not
   update a moved static object, and an animation of an object in a static subtree does not show: keep animated objects
   out of it. A world of 200,000 placed objects spends 60 ms a frame in `updateMatrixWorld()` without it. Copied and
   saved.
